@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Start all sensors in supervised process groups; preserve ROS setup compatibility.
+set -eo pipefail
+WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$WS/script/xsens_env.sh"
+exec python3 - "$WS" "$@" <<'PY'
+import argparse
+from datetime import datetime
+import ipaddress
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ws = Path(sys.argv[1])
+parser = argparse.ArgumentParser(prog='bash script/start_all.sh', description='同时启动 MID360、Xsens IMU 和 VLP，始终保存 VLP 原始数据。')
+parser.add_argument('--host-ip', help='连接雷达的本机 IPv4，默认读取 config/MID360_config.json')
+parser.add_argument('--lidar-ip', help='雷达 IPv4，默认读取 config/MID360_config.json')
+parser.add_argument('--xfer-format', choices=['0', '1'], default='1', help='1=CustomMsg（默认），0=PointCloud2')
+parser.add_argument('--vlp-port', default='auto', help='VLP 串口，默认自动查找 CH340')
+parser.add_argument('--record-dir', type=Path, default=ws / 'log' / 'sessions', help='采集目录的父目录，每次创建独立子目录')
+parser.add_argument('--record-bag', action='store_true', help='同时录制雷达、两路 IMU 和 VLP 结果话题')
+args = parser.parse_args(sys.argv[2:])
+
+try:
+    config = {}
+    if not args.host_ip or not args.lidar_ip:
+        config = json.loads((ws / 'config/MID360_config.json').read_text())
+    host = str(ipaddress.IPv4Address(args.host_ip or config['MID360']['host_net_info']['point_data_ip']))
+    lidar = str(ipaddress.IPv4Address(args.lidar_ip or config['lidar_configs'][0]['ip']))
+    interfaces = json.loads(subprocess.check_output(['ip', '-j', '-4', 'addr'], text=True))
+    addresses = {a['local'] for i in interfaces for a in i.get('addr_info', [])}
+    if host not in addresses:
+        raise ValueError(f'本机网卡没有地址 {host}，请配置网卡或使用 --host-ip 指定实际地址')
+    if not (ws / 'install/setup.bash').is_file():
+        raise ValueError('工作空间尚未编译，请参照 README.md')
+    for package in ('livox_ros_driver2', 'xsens_mti_ros2_driver', 'vlp_serial'):
+        subprocess.run(['ros2', 'pkg', 'prefix', package], check=True, stdout=subprocess.DEVNULL)
+    if args.record_bag:
+        subprocess.run(['ros2', 'bag', 'record', '--help'], check=True, stdout=subprocess.DEVNULL)
+except (OSError, ValueError, KeyError, IndexError, subprocess.CalledProcessError) as exc:
+    parser.exit(2, f'启动检查失败：{exc}\n')
+
+root = args.record_dir.expanduser().resolve()
+root.mkdir(parents=True, exist_ok=True)
+session = Path(tempfile.mkdtemp(prefix=datetime.now().strftime('%Y%m%d_%H%M%S_'), dir=root))
+commands = []
+if args.record_bag:
+    commands.append(('rosbag', ['ros2', 'bag', 'record', '-s', 'sqlite3', '-o', str(session / 'rosbag'),
+                              '/livox/lidar', '/livox/imu', '/imu/data',
+                              '/vlp/position', '/vlp/rss', '/vlp/mean', '/vlp/spectrum']))
+commands.extend([
+    ('MID360', ['bash', str(ws / 'script/start_mid360.sh'), host, lidar, args.xfer_format]),
+    ('Xsens', ['bash', str(ws / 'script/start_xsens.sh')]),
+    ('VLP', ['ros2', 'launch', 'vlp_serial', 'vlp_serial.launch.py',
+             f'port:={args.vlp_port}', 'save_data:=true', f'record_dir:={session / "vlp"}']),
+])
+print(f'采集目录：{session}\n雷达：{lidar}，本机：{host}\nVLP 原始记录：已开启；rosbag：{"已开启" if args.record_bag else "未开启"}', flush=True)
+print('启动后请保持 IMU 静止至少 6 秒。按 Ctrl+C 统一停止并保存文件。', flush=True)
+children = []
+stopping = False
+
+
+def request_stop(signum, frame):
+    global stopping
+    stopping = True
+
+
+def group_alive(pid):
+    try:
+        os.killpg(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def stop_children():
+    # Include launch/ros2 grandchildren, even when their direct parent has exited.
+    for sig, timeout in ((signal.SIGINT, 15), (signal.SIGTERM, 3), (signal.SIGKILL, 1)):
+        for _, child in children:
+            try:
+                os.killpg(child.pid, sig)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for _, child in children:
+                child.poll()
+            if not any(group_alive(child.pid) for _, child in children):
+                return
+            time.sleep(0.1)
+        if sig != signal.SIGKILL:
+            print('仍有进程未退出，将升级停止信号；强制结束可能影响文件完整性。', flush=True)
+    for _, child in children:
+        child.poll()
+
+
+signal.signal(signal.SIGINT, request_stop)
+signal.signal(signal.SIGTERM, request_stop)
+result = 0
+try:
+    for name, command in commands:
+        if stopping:
+            break
+        children.append((name, subprocess.Popen(command, cwd=ws, start_new_session=True,
+                                                stdin=subprocess.DEVNULL)))
+        print(f'已启动 {name} 进程（是否收到数据请检查话题）。', flush=True)
+    while not stopping:
+        for name, child in children:
+            code = child.poll()
+            if code is not None:
+                print(f'{name} 提前退出（返回码 {code}），停止本次采集。', file=sys.stderr, flush=True)
+                result = 1
+                stopping = True
+                break
+        if not stopping:
+            time.sleep(0.2)
+except OSError as exc:
+    print(f'启动失败：{exc}', file=sys.stderr)
+    result = 1
+finally:
+    stop_children()
+    print(f'采集已停止，文件目录：{session}', flush=True)
+sys.exit(result)
+PY

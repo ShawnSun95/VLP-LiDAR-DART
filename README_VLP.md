@@ -1,0 +1,88 @@
+# VLP 串口节点（ROS2 Humble）
+
+`script/real_time_main.py` 是 ROS2 节点，`script/utils.py` 负责串口分包、FFT、RSS 和定位。`src/vlp_serial` 将这两个文件安装为 ROS2 包，使用本工作区时请保留相对目录结构。
+
+## 编译与启动
+
+```bash
+cd /home/nvidia/VLP_LiDAR
+source /opt/ros/humble/setup.bash
+colcon build --packages-select vlp_serial --symlink-install
+source install/setup.bash
+ros2 launch vlp_serial vlp_serial.launch.py
+```
+
+默认自动选择唯一一个 `1a86:7523` CH340，不会选 Xsens，同时支持内核驱动和 WCH 厂商驱动。当前厂商驱动端口为 `/dev/ttyCH341USB0`，默认使用经过实测的 DTR 开、RTS 关、115200/8N1、关闭流控。可明确指定：
+
+```bash
+ros2 launch vlp_serial vlp_serial.launch.py \
+  port:=/dev/ttyCH341USB0 \
+  baud_rate:=115200
+```
+
+原始配置已保存到 `config/VLP_parameter.yaml`，保留全部三种标定，定位沿用原脚本的 `dynamic`。默认 2000 Hz ADC、2000 点 Hamming 窗、200 点步长，数据持续到达时输出 10 Hz；首帧需积累约 1 秒数据。实际频率也受发送速率和解算耗时影响。
+
+```bash
+# 指定配置，并保存串口原始字节和带处理时间戳的 RSS CSV
+ros2 launch vlp_serial vlp_serial.launch.py \
+  config_file:=/home/nvidia/VLP_LiDAR/config/VLP_parameter.yaml \
+  save_data:=true record_dir:=/home/nvidia/VLP_LiDAR/log/vlp
+
+# 只计算 RSS，不解算坐标
+ros2 launch vlp_serial vlp_serial.launch.py enable_position:=false
+```
+
+## 话题
+
+| 话题 | 类型 | 内容 |
+| --- | --- | --- |
+| `/vlp/position` | `geometry_msgs/msg/PointStamped` | 三维位置，单位米，默认 frame_id=map |
+| `/vlp/rss` | `std_msgs/msg/Float64MultiArray` | 六个 LED 的 RSS，顺序与 fhz 一致 |
+| `/vlp/spectrum` | `std_msgs/msg/Float64MultiArray` | 单边 FFT 幅值，bin k 的频率为 k×fs/N，含直流项 |
+| `/vlp/mean` | `std_msgs/msg/Float64` | 当前 ADC 窗口均值 |
+
+```bash
+ros2 topic echo /vlp/position
+ros2 topic echo /vlp/rss
+ros2 topic hz /vlp/rss
+```
+
+不再弹出 Matplotlib 窗口，数据通过 ROS 话题供可视化和 rosbag 使用。位置时间戳为窗口处理时的 ROS 时间，串口协议没有硬件时间戳；重叠窗口不可视为独立测量。`map` 必须对应 LED 标定坐标系，节点不会自动与 LiDAR/IMU 做坐标对齐，也不发布 TF 或虚构姿态。求解失败时不发布旧位置。
+
+串口协议沿用原脚本：ASCII 整数，以逗号分隔。连接时丢弃第一个可能不完整的数字；之后跨 read 保留半个数字，异常 token 清空尚未处理窗口。断线每 2 秒重连，关闭时释放串口和保存文件。参数在启动时读取，修改配置后重新启动。
+
+`initial_position`、`lower_bounds`、`upper_bounds` 保留原脚本值，可通过 `ros2 run vlp_serial vlp_serial_node --ros-args -p ...` 覆盖。其他启动参数见 `ros2 launch vlp_serial vlp_serial.launch.py --show-args`。
+
+## 依赖与检查
+
+本机已安装用户级 pyserial 3.5。迁移机器可安装系统依赖：
+
+```bash
+sudo apt install python3-serial python3-numpy python3-scipy python3-yaml
+python3 -m pytest src/vlp_serial/test -q
+```
+
+端口权限不足时将用户加入 dialout 组并注销重新登录。不要同时运行两个读取同一串口的程序。
+
+本次验证：colcon 构建及 4 项解析/FFT/定位测试通过；伪终端经过真实 launch 发布 90 帧 RSS、89 帧位置，RSS 约 9.91 Hz，原始文件和 CSV 保存正常，退出正常。后续实机验证：切换 WCH 厂商驱动，节点改为 DTR 开、RTS 关并支持厂商端口自动发现后，通过真实 launch 收到 86 帧 RSS 和 85 帧位置，RSS 约 10 Hz；定位精度尚未做外部测量验证。串口持续 5 秒无字节时节点会输出提示。
+
+## 实时轨迹窗口
+
+保持串口采集/录制节点运行，另开桌面终端：
+
+```bash
+cd /home/nvidia/VLP_LiDAR
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+ros2 launch vlp_serial vlp_trajectory.launch.py
+```
+
+仅订阅 `/vlp/position`，不会打开串口或重复启动采集节点。显示最近 60 秒的 XY 轨迹、LED 标定位置和最新 XYZ 数值；按 C 清空轨迹，关闭窗口退出。超过 2 秒没有新位置时显示断流提示。历史窗口按本机接收时间截取，最多保留 10000 点；丢帧长间隔或时间戳回退后重新绘制轨迹，避免跨断流连线。
+
+```bash
+ros2 launch vlp_serial vlp_trajectory.launch.py history_seconds:=120.0
+# 也可直接运行脚本（先 source 环境）
+python3 script/plot_vlp_trajectory.py
+```
+
+默认只接收 `frame_id=map` 的位置，LED 坐标必须在同一坐标系；不同坐标系通过 `frame_id:=...` 指定，不做 TF 转换。需要桌面图形环境，纯 SSH 无图形转发时无法弹窗。

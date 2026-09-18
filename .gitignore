@@ -1,0 +1,42 @@
+# ROS 2 / colcon 和第三方 SDK 构建目录
+build/
+install/
+log/
+
+# 工作空间内安装的本地依赖
+/.local/
+
+# Python 缓存和测试产物
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Xsens USB 内核模块编译产物（保留源码和 Makefile）
+/third_party/xsens_mt/*.o
+/third_party/xsens_mt/*.ko
+/third_party/xsens_mt/*.mod
+/third_party/xsens_mt/*.mod.c
+/third_party/xsens_mt/.*.cmd
+/third_party/xsens_mt/Module.symvers
+/third_party/xsens_mt/modules.order
+/third_party/xsens_mt/.tmp_versions/
+
+# CH341 WCH 内核模块编译产物（保留源码、头文件和 Makefile）
+/third_party/ch341_wch/*.o
+/third_party/ch341_wch/*.ko
+/third_party/ch341_wch/*.mod
+/third_party/ch341_wch/*.mod.c
+/third_party/ch341_wch/.*.cmd
+/third_party/ch341_wch/.*.d
+/third_party/ch341_wch/Module.symvers
+/third_party/ch341_wch/modules.order
+/third_party/ch341_wch/.tmp_versions/
+
+# 编辑器临时文件和系统元数据
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

@@ -1,0 +1,49 @@
+/**:
+  ros__parameters:
+    scan_for_devices: false
+    port: /dev/serial/by-id/usb-Xsens_MTi-G-700_GPS_INS_07782A2A-if01-port0
+    baudrate: 115200
+    autostart: true
+    frame_id: imu_link
+    publisher_queue_size: 100
+    # Anchor the sensor sample clock to host time at startup (not GNSS UTC).
+    time_option: 1
+    enable_logging: false
+    # Preserve the device's existing, verified 200 Hz output configuration.
+    enable_deviceConfig: false
+    enable_filter_config: false
+    enable_setting_baudrate: false
+    enable_manual_gyro_bias: false
+    enable_high_rate: false
+    enable_rotsensor_frame_config: false
+    # Rate parameters only take effect if enable_deviceConfig is true.
+    output_data_rate: 200
+    output_data_rate_lower: 100
+    diagnostics_enabled: true
+    diagnostics_min_rate: 150.0
+    pub_imu: true
+    pub_acceleration: true
+    pub_angular_velocity: true
+    pub_quaternion: true
+    pub_sampletime: true
+    pub_status: true
+    pub_utctime: false
+    pub_euler: false
+    pub_free_acceleration: false
+    pub_dq: false
+    pub_dv: false
+    pub_mag: false
+    pub_temperature: false
+    pub_pressure: false
+    pub_accelerationhr: false
+    pub_angular_velocity_hr: false
+    pub_transform: false
+    pub_twist: false
+    pub_gnss: false
+    pub_positionLLA: false
+    pub_velocity: false
+    pub_nmea: false
+    pub_gnsspose: false
+    pub_odometry: false
+    pub_euler_stddev: false
+    pub_ship_motion: false

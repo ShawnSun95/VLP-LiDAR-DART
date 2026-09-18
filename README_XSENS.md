@@ -1,0 +1,80 @@
+# Xsens MTi-G-710 / ROS 2 Humble
+
+设备：Jetson Orin NX，Ubuntu 22.04，ROS 2 Humble。
+USB 序列号：`07782A2A`；内核串口驱动：`xsens_mt`。
+
+ROS 驱动源码：
+https://github.com/xsenssupport/Xsens_MTi_ROS_Driver_and_Ntrip_Client/tree/ros2
+
+本次源码提交：`9a4fc41365ccbdc4e4410e82153a99291b829a3f`。
+源码位于 `src/xsens_ros2/src/xsens_mti_ros2_driver`。
+`mavros_msgs` 和 `geographic_msgs` 的 arm64 Debian 包下载自系统配置的 ROS 软件源，
+解压到 `.local/xsens-deps`；原始包保留在 `third_party/xsens_debs`。
+不需要运行 MAVROS 或 NTRIP 节点来读取 IMU。
+
+## 实机验证结果（2026-09-18）
+
+- 驱动编译成功；识别型号 `MTi-G-710-2A8G4`，固件 `1.16.0 build 4040 rev 109647`。
+- 约 12 秒接收到 2400 条 `/imu/data`，接收频率约 199.96 Hz，采样时间戳频率 200 Hz。
+- 全部消息包含加速度和角速度，无非有限数值，无时间戳倒退或重复。
+- 测试时加速度模长均值约 9.78 m/s²；设备诊断报告错误数为 0。
+- 保留设备已有的 200 Hz 输出配置，`enable_deviceConfig: false`。
+  YAML 的 `output_data_rate` 本身不会在该开关关闭时改变实际频率。
+- 上游 SDK 不接受本次设备的长串口别名；启动脚本每次先解析固定路径，
+  再将真实 `/dev/ttyUSB*` 路径传给 SDK。
+
+## 启动
+
+```bash
+cd /home/nvidia/VLP_LiDAR
+bash script/start_xsens.sh
+```
+
+启动后保持设备静止至少 6 秒：上游驱动会在开始测量时请求一次陀螺零偏估计。
+Ctrl-C 可停止节点并释放串口。每次只启动一个驱动实例。
+启动脚本自动加载 ROS 环境和本地消息依赖。
+
+## 查看数据
+
+在另一个终端运行：
+
+```bash
+cd /home/nvidia/VLP_LiDAR
+source script/xsens_env.sh
+ros2 topic echo /imu/data --once
+ros2 topic hz /imu/data
+```
+
+也可以自动检查约 12 秒的数据，输出频率、时间戳单调性、加速度和角速度字段完整性：
+
+```bash
+source /home/nvidia/VLP_LiDAR/script/xsens_env.sh
+python3 /home/nvidia/VLP_LiDAR/script/check_xsens_imu.py
+```
+
+参数文件：`config/xsens_mti710.yaml`。
+串口使用 `/dev/serial/by-id/usb-Xsens_MTi-G-700_GPS_INS_07782A2A-if01-port0`，
+避免 `/dev/ttyUSB0` 因其他设备插入而变化。
+
+## 后续 FAST-LIO 接入
+
+- IMU 话题：`/imu/data`，类型 `sensor_msgs/msg/Imu`，frame_id 为 `imu_link`。
+- 加速度单位为 m/s²，包含重力；角速度单位为 rad/s。
+- 在所选 ROS 2 FAST-LIO 分支的配置中，将 `common.imu_topic` 设为 `/imu/data`。
+- `time_option: 1` 将 IMU 的 SampleTimeFine 采样计时在启动时对齐主机时间。
+  这不是雷达与 IMU 的硬件同步，仍有初始传输延迟及长期时钟漂移。
+  联调时需比较点云与 IMU 时间戳，确定硬件同步或实际时间偏差。
+- 雷达到 IMU 的旋转和平移外参必须按照实际安装测量/标定，不能直接使用零外参。
+- 本次检查中现有 `/livox/lidar` 类型为 `sensor_msgs/msg/PointCloud2`。
+  如果后续选用的 FAST-LIO 分支要求 Livox `CustomMsg`，请以 `start_mid360.sh` 的
+  第三个参数 `1` 启动雷达驱动，并核对每点时间字段。
+- 本次任务不包含安装 FAST-LIO 或验证融合建图。
+
+## 重新编译
+
+```bash
+cd /home/nvidia/VLP_LiDAR
+bash script/build_xsens.sh
+```
+
+默认使用 4 个编译任务；可通过 `BUILD_JOBS=2` 限制并行度。
