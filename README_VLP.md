@@ -12,11 +12,11 @@ source install/setup.bash
 ros2 launch vlp_serial vlp_serial.launch.py
 ```
 
-默认自动选择唯一一个 `1a86:7523` CH340，不会选 Xsens，同时支持内核驱动和 WCH 厂商驱动。当前厂商驱动端口为 `/dev/ttyCH341USB0`，默认使用经过实测的 DTR 开、RTS 关、115200/8N1、关闭流控。可明确指定：
+默认使用 CH340 的稳定 by-id 路径 `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`，不会选到 Xsens；也可填 `auto` 自动选择唯一一个 `1a86:7523` CH340。内核 `ch341` 驱动下设备名为 `/dev/ttyUSB*`，WCH 厂商驱动下为 `/dev/ttyCH341USB*`，by-id 路径在两种情况下都有效。默认使用经过实测的 DTR 开、RTS 关、115200/8N1、关闭流控。可明确指定：
 
 ```bash
 ros2 launch vlp_serial vlp_serial.launch.py \
-  port:=/dev/ttyCH341USB0 \
+  port:=/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 \
   baud_rate:=115200
 ```
 
@@ -40,6 +40,7 @@ ros2 launch vlp_serial vlp_serial.launch.py enable_position:=false
 | `/vlp/rss` | `std_msgs/msg/Float64MultiArray` | 六个 LED 的 RSS，顺序与 fhz 一致 |
 | `/vlp/spectrum` | `std_msgs/msg/Float64MultiArray` | 单边 FFT 幅值，bin k 的频率为 k×fs/N，含直流项 |
 | `/vlp/mean` | `std_msgs/msg/Float64` | 当前 ADC 窗口均值 |
+| `/vlp/raw` | `std_msgs/msg/Float64MultiArray` | 当前窗口的完整 ADC 采样（N 个点，约 10 Hz） |
 
 ```bash
 ros2 topic echo /vlp/position
@@ -93,12 +94,16 @@ source install/setup.bash
 ros2 launch vlp_serial vlp_trajectory.launch.py
 ```
 
-仅订阅 `/vlp/position`，不会打开串口或重复启动采集节点。显示最近 60 秒的 XY 轨迹、LED 标定位置和最新 XYZ 数值；按 C 清空轨迹，关闭窗口退出。超过 2 秒没有新位置时显示断流提示。历史窗口按本机接收时间截取，最多保留 10000 点；丢帧长间隔或时间戳回退后重新绘制轨迹，避免跨断流连线。
+窗口只订阅话题，不会打开串口或重复启动采集节点：左侧为最近 60 秒的 XY 轨迹、LED 标定位置和最新 XYZ 数值；右侧自上而下为最近一个窗口的完整 ADC 原始采样 `/vlp/raw`、FFT 频谱 `/vlp/spectrum`（绿色虚线标出 LED 频点，绘制时去掉最前/最后各 5 个频点以避开 DC 分量）、6 个 LED 的 RSS 曲线 `/vlp/rss`。右侧三个子图每秒刷新一次。按 C 清空轨迹与曲线，关闭窗口退出。超过 2 秒没有新位置时显示断流提示。历史窗口按本机接收时间截取，最多保留 10000 点；丢帧长间隔或时间戳回退后重新绘制轨迹，避免跨断流连线。
+
+采集节点会发布 `/vlp/raw`（每个窗口 2000 个 ADC 采样点，约 10 Hz），该话题数据量大，默认不参与 `--record-bag` 录制。
 
 ```bash
 ros2 launch vlp_serial vlp_trajectory.launch.py history_seconds:=120.0
 # 也可直接运行脚本（先 source 环境）
 python3 script/plot_vlp_trajectory.py
 ```
+
+话题名可用 `topic:=`、`raw_topic:=`、`spectrum_topic:=`、`rss_topic:=` 覆盖，默认分别为 `/vlp/position`、`/vlp/raw`、`/vlp/spectrum`、`/vlp/rss`。
 
 默认只接收 `frame_id=map` 的位置，LED 坐标必须在同一坐标系；不同坐标系通过 `frame_id:=...` 指定，不做 TF 转换。需要桌面图形环境，纯 SSH 无图形转发时无法弹窗。

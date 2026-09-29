@@ -12,7 +12,8 @@ def generate_launch_description():
     config = str(Path(get_package_share_directory('vlp_serial')) /
                  'config' / 'VLP_parameter.yaml')
     arguments = [
-        ('port', 'auto', str, 'Detect a single CH340; or specify /dev/serial/by-id/...'),
+        ('port', '/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0', str,
+         'CH340 stable by-id path; or "auto" to detect a single CH340'),
         ('baud_rate', '115200', int, 'Serial baud rate'),
         ('dtr', 'true', bool, 'DTR line state (matches tested Windows settings)'),
         ('rts', 'false', bool, 'RTS line state (matches tested Windows settings)'),

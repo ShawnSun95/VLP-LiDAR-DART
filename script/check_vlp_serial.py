@@ -7,7 +7,7 @@ import serial
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--port', default='/dev/ttyCH341USB0')
+    parser.add_argument('--port', default='/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0')
     parser.add_argument('--seconds', type=float, default=5.0)
     args = parser.parse_args()
     if args.seconds <= 0:

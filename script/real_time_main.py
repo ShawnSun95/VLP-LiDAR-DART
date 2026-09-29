@@ -68,6 +68,7 @@ class VlpSerialNode(Node):
         self.rss_pub = self.create_publisher(Float64MultiArray, 'vlp/rss', 10)
         self.mean_pub = self.create_publisher(Float64, 'vlp/mean', 10)
         self.spectrum_pub = self.create_publisher(Float64MultiArray, 'vlp/spectrum', 10)
+        self.raw_pub = self.create_publisher(Float64MultiArray, 'vlp/raw', 10)
         self.position_pub = self.create_publisher(PointStamped, 'vlp/position', 10)
         if self.get_parameter('save_data').value:
             directory = Path(self.get_parameter('record_dir').value).expanduser()
@@ -177,6 +178,8 @@ class VlpSerialNode(Node):
         self.spectrum_pub.publish(self.array_message(
             mag, f'rfft: bin_hz={self.cfg["Receive_freq"] / len(samples):g}'))
         self.mean_pub.publish(Float64(data=mean))
+        self.raw_pub.publish(self.array_message(
+            samples, f'ADC samples at {self.cfg["Receive_freq"]:g} Hz'))
         if self.rss_writer:
             self.rss_writer.writerow([stamp.nanoseconds, mean, *rss.tolist()])
             self.rss_file.flush()
