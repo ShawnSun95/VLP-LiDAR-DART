@@ -4,7 +4,7 @@ import sys
 import numpy as np
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'script'))
 from utils import SampleParser, load_vlp_config, process_window, Lambert3, solve_position
 

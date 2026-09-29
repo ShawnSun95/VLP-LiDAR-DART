@@ -59,12 +59,28 @@ ros2 topic hz /vlp/rss
 
 ```bash
 sudo apt install python3-serial python3-numpy python3-scipy python3-yaml
-python3 -m pytest src/vlp_serial/test -q
+python3 -m pytest tests -q
 ```
 
 端口权限不足时将用户加入 dialout 组并注销重新登录。不要同时运行两个读取同一串口的程序。
 
 本次验证：colcon 构建及 4 项解析/FFT/定位测试通过；伪终端经过真实 launch 发布 90 帧 RSS、89 帧位置，RSS 约 9.91 Hz，原始文件和 CSV 保存正常，退出正常。后续实机验证：切换 WCH 厂商驱动，节点改为 DTR 开、RTS 关并支持厂商端口自动发现后，通过真实 launch 收到 86 帧 RSS 和 85 帧位置，RSS 约 10 Hz；定位精度尚未做外部测量验证。串口持续 5 秒无字节时节点会输出提示。
+
+## rosbag 导出
+
+```bash
+python3 script/export_rosbag_vlp.py log/sessions/<session>/rosbag/rosbag_0.db3 \
+  log/sessions/<session>/rosbag/vlp_position_rss_1hz.txt
+```
+
+导出列为：整秒时间、XYZ、六路 RSS、六个固定误差值。六路 RSS 在导出时统一除以 `1.27`。
+实时节点在收齐并处理整个 FFT 窗口后发布，导出时用 `录包时间 - FFT窗口时长/2` 估计窗口中点时间，
+再按修正后的时间选取整秒最近邻，默认最大偏差 `0.2` 秒。例如 1 秒窗口下，输出时刻 `t` 选取约在 `t+0.5` 秒录到的消息。
+位置也由同一窗口的 RSS 求解，因此位置与 RSS 都采用这个时间修正；位置数值沿用录包中的解，不根据除以 `1.27` 后的 RSS 重新定位。
+
+`--fft-window-duration` 默认 `1.0` 秒，与当前 `config/VLP_parameter.yaml` 一致；处理其他窗口长度的录包时须显式传入录制时的长度。
+传 `--fft-window-duration 0` 可关闭时间修正（RSS 仍除以 `1.27`）。导出始终从原始 bag 读取，重复运行不会重复缩放。
+RSS 消息没有采样时间戳，这个修正不能消除串口缓冲、FFT 处理及录包延迟；邻域取峰方式也保持不变，并非完整复现 MATLAB 的固定频点处理。
 
 ## 实时轨迹窗口
 

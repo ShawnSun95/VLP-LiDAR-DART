@@ -70,6 +70,25 @@ python3 /home/nvidia/VLP_LiDAR/script/check_xsens_imu.py
   第三个参数 `1` 启动雷达驱动，并核对每点时间字段。
 - 本次任务不包含安装 FAST-LIO 或验证融合建图。
 
+## rosbag IMU 导出
+
+默认保留 `/imu/data` 中的机体系角速度和加速度，不进行四元数旋转或 `to_enu` 转换：
+
+```bash
+python3 script/export_rosbag_imu.py log/sessions/<session>/rosbag/rosbag_0.db3 \
+  log/sessions/<session>/rosbag/imu_body.txt
+```
+
+只有显式指定 `--output-frame enu` 才使用姿态四元数旋转，并通过 `to_enu` 统一为 ENU：
+
+```bash
+python3 script/export_rosbag_imu.py log/sessions/<session>/rosbag/rosbag_0.db3 \
+  log/sessions/<session>/rosbag/imu_enu.txt --output-frame enu
+```
+
+`--input-coordinates` 指定姿态的导航系约定（默认 `ENU`，也支持 `NED`、`NWU`），只在 ENU 输出模式下生效。
+两种模式均输出七列：时间、三轴角速度（rad/s）、三轴加速度（m/s²）；默认采用消息 header 时间戳，保留 9 位小数。
+
 ## 重新编译
 
 ```bash
