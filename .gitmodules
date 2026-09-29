@@ -1,0 +1,12 @@
+[submodule "src/livox_ros_driver2"]
+	path = src/livox_ros_driver2
+	url = https://github.com/Livox-SDK/livox_ros_driver2.git
+	branch = master
+[submodule "src/xsens_ros2"]
+	path = src/xsens_ros2
+	url = https://github.com/xsenssupport/Xsens_MTi_ROS_Driver_and_Ntrip_Client.git
+	branch = ros2
+[submodule "third_party/Livox-SDK2"]
+	path = third_party/Livox-SDK2
+	url = https://github.com/Livox-SDK/Livox-SDK2.git
+	branch = master

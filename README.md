@@ -2,6 +2,23 @@
 
 运行环境：Jetson Orin NX、Ubuntu 22.04、ROS 2 Humble。统一入口为 `script/start_all.sh`，同时启动 MID360 雷达、Xsens MTi-G-710 IMU 和 VLP 串口节点，默认保存 VLP 原始串口数据及 RSS CSV。
 
+## 下载完整工作空间
+
+本仓库通过 Git 子模块固定 Livox ROS 驱动、Xsens ROS 2 驱动和 Livox SDK2 的版本。首次下载时，请将 `<主仓库地址>` 替换为实际地址：
+
+```bash
+git clone --recurse-submodules <主仓库地址> VLP_LiDAR
+cd VLP_LiDAR
+```
+
+如果已经克隆主仓库，或拉取了新的主仓库提交，执行：
+
+```bash
+git submodule update --init --recursive
+```
+
+直接下载主仓库 ZIP 不包含子模块源码。下载完成后，仍需按各设备说明安装依赖并编译。
+
 ## 一键启动
 
 在已经完成编译的当前工作空间执行：
