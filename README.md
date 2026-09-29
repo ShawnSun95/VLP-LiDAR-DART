@@ -36,19 +36,23 @@ bash script/start_all.sh
 bash script/start_all.sh \
   --host-ip 192.168.2.102 \
   --lidar-ip 192.168.2.176 \
-  --vlp-port /dev/ttyCH341USB0 \
-  --record-bag
+  --vlp-port /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 \
+  --record-bag \
+  --fastlio
 ```
 
 | 参数 | 默认值 / 作用 |
 | --- | --- |
 | `--host-ip` | 读取当前雷达 JSON；必须是本机连接雷达的网口地址 |
 | `--lidar-ip` | 读取当前雷达 JSON；必须与雷达实际地址一致 |
-| `--vlp-port` | `auto`，自动查找唯一的 CH340，也可指定串口路径 |
+| `--vlp-port` | 默认 `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`（CH340 稳定路径）；也可填 `auto` 自动查找 |
 | `--xfer-format` | `1`：Livox CustomMsg；`0`：PointCloud2，便于 RViz 显示 |
 | `--record-dir` | 工作空间 `log/sessions`；每次在此新建独立采集子目录 |
-| `--record-bag` | 开启 ROS 话题录制；不传则只保存 VLP 原始数据和 RSS CSV |
+| `--record-bag` | 开启 ROS 话题录制，停止后自动导出 Xsens IMU 和 VLP；不传则只保存 VLP 原始数据和 RSS CSV |
+| `--fastlio` | 同时启动在线 FAST-LIO 并自动打开 RViz，接入本次的 `/livox/lidar` 和 `/imu/data`，结果存到采集目录的 `fastlio/` |
 | `--help` | 显示用法 |
+
+`--fastlio` 需先执行 `bash script/build_fastlio.sh` 编译，复用 `start_fastlio.sh --existing-sensors`，不会重复启动驱动。
 
 保持终端运行，启动后让 IMU 静止至少 6 秒以进行零偏估计。按 **Ctrl+C** 会停止本次启动的进程并关闭记录文件。任一受管理进程提前退出，脚本会停止其余进程并返回失败。设备无数据但驱动仍在运行时不会自动停止，需要通过话题检查确认采集正常。不要同时运行其他占用同一设备的驱动或串口检查程序。
 
@@ -63,7 +67,9 @@ log/sessions/20260918_180000_xxxxxxxx/
 │   └── <时间戳>_rss.csv
 └── rosbag/                  # 仅 --record-bag 时生成
     ├── metadata.yaml
-    └── *.db3
+    ├── *.db3
+    ├── imu_body.txt          # /imu/data，机体系角速度和加速度
+    └── vlp_position_rss_1hz.txt # VLP 位置、RSS 和固定误差值
 ```
 
 - `*_light.bin`：串口实际收到的原始字节，内容协议为逗号分隔的 ASCII ADC 整数；不是浮点二进制数组，也没有逐样本硬件时间戳。
@@ -80,6 +86,8 @@ log/sessions/20260918_180000_xxxxxxxx/
 cd /home/nvidia/VLP_LiDAR
 bash script/start_all.sh --record-bag
 ```
+
+按 Ctrl+C 后，脚本先等待录制进程退出、完成写盘，再自动调用 `export_rosbag_imu.py` 和 `export_rosbag_vlp.py`，请等待导出流程结束。导出使用两个脚本的默认参数：IMU 保留机体系和 header 时间戳，VLP 使用 1 秒 FFT 窗口中点修正、1 Hz 输出及 RSS 除以 1.27。若存在多个 `.db3` 分片，每片结果分别保存到 `rosbag/<分片文件名（不含扩展名）>/`，不合并分片。任一导出失败会报告错误、继续尝试其余导出，并返回非零状态；原始 rosbag 保留，可按 [IMU 文档](README_XSENS.md#rosbag-imu-导出)和 [VLP 文档](README_VLP.md#rosbag-导出)手动重试。
 
 该选项录制下面所有话题，使用当前已安装的 SQLite3 存储插件：
 
@@ -184,4 +192,8 @@ colcon build --packages-select vlp_serial --symlink-install
 
 `script/start_*.sh` 为启动入口，`build_*.sh` 用于编译，`xsens_env.sh` 加载环境，`real_time_main.py` 与 `utils.py` 为 VLP 核心源码，`check_*.py` 为可选诊断工具。
 
-统一启动和 rosbag 录制不等于传感器硬件同步。本工作空间尚未完成雷达、IMU、VLP 的时间同步、外参标定或融合建图；VLP 的 `map` 坐标系来自 LED 标定。
+统一启动和 rosbag 录制不等于传感器硬件同步。本工作空间尚未完成雷达、IMU、VLP 的时间同步和外参标定；VLP 的 `map` 坐标系来自 LED 标定。
+
+## FAST-LIO2 离线与在线建图
+
+已接入官方 FAST_LIO 的 ROS2 分支，使用 MID360 点云和外接 MTi-G-710 IMU。编译执行 `bash script/build_fastlio.sh`，离线处理并显示点云/轨迹执行 `bash script/run_fastlio_bags.sh --rviz`。在线建图可在统一入口上加 `--fastlio`（自动打开 RViz）；也可单独执行 `bash script/start_fastlio.sh`，已有采集节点时加 `--existing-sensors`。保存结果可用 `bash script/view_fastlio.sh <结果目录>` 查看。配置、输出和验证说明见 [FAST-LIO2 文档](README_FASTLIO.md)。当前外参为跑通流程使用的临时值，结果不用于精度评估。
