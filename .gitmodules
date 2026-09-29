@@ -10,3 +10,7 @@
 	path = third_party/Livox-SDK2
 	url = https://github.com/Livox-SDK/Livox-SDK2.git
 	branch = master
+[submodule "src/FAST_LIO"]
+	path = src/FAST_LIO
+	url = https://github.com/hku-mars/FAST_LIO.git
+	branch = ROS2

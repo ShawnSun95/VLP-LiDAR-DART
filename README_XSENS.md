@@ -56,7 +56,7 @@ python3 /home/nvidia/VLP_LiDAR/script/check_xsens_imu.py
 串口使用 `/dev/serial/by-id/usb-Xsens_MTi-G-700_GPS_INS_07782A2A-if01-port0`，
 避免 `/dev/ttyUSB0` 因其他设备插入而变化。
 
-## 后续 FAST-LIO 接入
+## FAST-LIO 接入
 
 - IMU 话题：`/imu/data`，类型 `sensor_msgs/msg/Imu`，frame_id 为 `imu_link`。
 - 加速度单位为 m/s²，包含重力；角速度单位为 rad/s。
@@ -64,11 +64,11 @@ python3 /home/nvidia/VLP_LiDAR/script/check_xsens_imu.py
 - `time_option: 1` 将 IMU 的 SampleTimeFine 采样计时在启动时对齐主机时间。
   这不是雷达与 IMU 的硬件同步，仍有初始传输延迟及长期时钟漂移。
   联调时需比较点云与 IMU 时间戳，确定硬件同步或实际时间偏差。
-- 雷达到 IMU 的旋转和平移外参必须按照实际安装测量/标定，不能直接使用零外参。
+- 正式定位时，雷达到 IMU 的旋转和平移外参必须按照实际安装测量/标定。当前流程测试按用户要求使用临时外参，不评估精度。
 - 本次检查中现有 `/livox/lidar` 类型为 `sensor_msgs/msg/PointCloud2`。
   如果后续选用的 FAST-LIO 分支要求 Livox `CustomMsg`，请以 `start_mid360.sh` 的
   第三个参数 `1` 启动雷达驱动，并核对每点时间字段。
-- 本次任务不包含安装 FAST-LIO 或验证融合建图。
+- 官方 FAST-LIO2 的安装、外接 IMU 配置及 rosbag 回放入口见 [FAST-LIO2 文档](README_FASTLIO.md)。
 
 ## rosbag IMU 导出
 

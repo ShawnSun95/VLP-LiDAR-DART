@@ -21,9 +21,11 @@ parser = argparse.ArgumentParser(prog='bash script/start_all.sh', description='�
 parser.add_argument('--host-ip', help='连接雷达的本机 IPv4，默认读取 config/MID360_config.json')
 parser.add_argument('--lidar-ip', help='雷达 IPv4，默认读取 config/MID360_config.json')
 parser.add_argument('--xfer-format', choices=['0', '1'], default='1', help='1=CustomMsg（默认），0=PointCloud2')
-parser.add_argument('--vlp-port', default='auto', help='VLP 串口，默认自动查找 CH340')
+parser.add_argument('--vlp-port', default='/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0',
+                    help='VLP 串口，默认使用 CH340 的稳定 by-id 路径；也可填 auto 自动查找')
 parser.add_argument('--record-dir', type=Path, default=ws / 'log' / 'sessions', help='采集目录的父目录，每次创建独立子目录')
-parser.add_argument('--record-bag', action='store_true', help='同时录制雷达、两路 IMU 和 VLP 结果话题')
+parser.add_argument('--record-bag', action='store_true', help='同时录制雷达、两路 IMU 和 VLP 结果话题，停止后自动导出 Xsens IMU 和 VLP')
+parser.add_argument('--fastlio', action='store_true', help='同时启动在线 FAST-LIO 并打开 RViz（接入本次启动的雷达和 Xsens IMU）')
 args = parser.parse_args(sys.argv[2:])
 
 try:
@@ -38,8 +40,13 @@ try:
         raise ValueError(f'本机网卡没有地址 {host}，请配置网卡或使用 --host-ip 指定实际地址')
     if not (ws / 'install/setup.bash').is_file():
         raise ValueError('工作空间尚未编译，请参照 README.md')
-    for package in ('livox_ros_driver2', 'xsens_mti_ros2_driver', 'vlp_serial'):
+    packages = ['livox_ros_driver2', 'xsens_mti_ros2_driver', 'vlp_serial']
+    if args.fastlio:
+        packages.append('fast_lio')
+    for package in packages:
         subprocess.run(['ros2', 'pkg', 'prefix', package], check=True, stdout=subprocess.DEVNULL)
+    if args.fastlio and not (ws / 'install/fast_lio/lib/fast_lio/fastlio_mapping').is_file():
+        raise ValueError('FAST-LIO 尚未编译，请执行 bash script/build_fastlio.sh')
     if args.record_bag:
         subprocess.run(['ros2', 'bag', 'record', '--help'], check=True, stdout=subprocess.DEVNULL)
 except (OSError, ValueError, KeyError, IndexError, subprocess.CalledProcessError) as exc:
@@ -59,7 +66,11 @@ commands.extend([
     ('VLP', ['ros2', 'launch', 'vlp_serial', 'vlp_serial.launch.py',
              f'port:={args.vlp_port}', 'save_data:=true', f'record_dir:={session / "vlp"}']),
 ])
-print(f'采集目录：{session}\n雷达：{lidar}，本机：{host}\nVLP 原始记录：已开启；rosbag：{"已开启" if args.record_bag else "未开启"}', flush=True)
+if args.fastlio:
+    commands.append(('FAST-LIO', ['bash', str(ws / 'script/start_fastlio.sh'), '--existing-sensors',
+                                  '--output', str(session / 'fastlio')]))
+print(f'采集目录：{session}\n雷达：{lidar}，本机：{host}\nVLP 原始记录：已开启；rosbag：{"已开启" if args.record_bag else "未开启"}；'
+      f'在线 FAST-LIO：{"已开启（含 RViz）" if args.fastlio else "未开启"}', flush=True)
 print('启动后请保持 IMU 静止至少 6 秒。按 Ctrl+C 统一停止并保存文件。', flush=True)
 children = []
 stopping = False
@@ -125,5 +136,31 @@ except OSError as exc:
 finally:
     stop_children()
     print(f'采集已停止，文件目录：{session}', flush=True)
+if args.record_bag:
+    bag_dir = session / 'rosbag'
+    databases = sorted(bag_dir.glob('*.db3'))
+    if not databases:
+        print(f'自动导出失败：未找到 rosbag 数据库：{bag_dir}', file=sys.stderr, flush=True)
+        result = 1
+    else:
+        print('开始从已保存的 rosbag 导出 Xsens IMU 和 VLP，请等待完成。', flush=True)
+        for database in databases:
+            # Keep split databases separate so no export overwrites another.
+            output_dir = bag_dir if len(databases) == 1 else bag_dir / database.stem
+            for label, script, filename in (
+                ('IMU', 'export_rosbag_imu.py', 'imu_body.txt'),
+                ('VLP', 'export_rosbag_vlp.py', 'vlp_position_rss_1hz.txt'),
+            ):
+                output = output_dir / filename
+                try:
+                    subprocess.run([sys.executable, str(ws / 'script' / script),
+                                    str(database), str(output)], check=True)
+                except (OSError, subprocess.CalledProcessError) as exc:
+                    print(f'{label} 自动导出失败（{database.name}）：{exc}',
+                          file=sys.stderr, flush=True)
+                    result = 1
+                else:
+                    print(f'{label} 已导出：{output}', flush=True)
+        print(f'自动导出流程结束，文件目录：{bag_dir}', flush=True)
 sys.exit(result)
 PY
