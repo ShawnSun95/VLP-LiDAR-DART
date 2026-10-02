@@ -22,7 +22,6 @@ POSITION_TYPE = "geometry_msgs/msg/PointStamped"
 RSS_TOPIC = "/vlp/rss"
 RSS_TYPE = "std_msgs/msg/Float64MultiArray"
 FIXED_ERRORS = (0.5, 2, 0.5, 0.5, 0.5, 0.5)
-RSS_DIVISOR = 1.27
 
 
 @dataclass(frozen=True)
@@ -146,7 +145,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         description=(
             "Export /vlp/position and /vlp/rss at integer FFT-window midpoint "
             "seconds (estimated from bag timestamps). Output: time, x, y, z, "
-            "six RSS values divided by 1.27, six fixed error values."
+            "six recorded RSS values, six fixed error values."
         )
     )
     parser.add_argument("bag", type=Path, help="path to rosbag_*.db3")
@@ -212,8 +211,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     raise ValueError(
                         f"RSS message contains {len(rss.values)} values, expected 6"
                     )
-                # Scale only RSS; recorded positions are selected, not re-solved.
-                measured = position.values + tuple(value / RSS_DIVISOR for value in rss.values)
+                # RSS is already scaled by the real-time node.
+                measured = position.values + rss.values
                 fields = [f"{second}.00"]
                 fields.extend(f"{value:.{args.precision}f}" for value in measured)
                 fields.extend(str(value) for value in FIXED_ERRORS)
@@ -233,7 +232,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"exported {len(rows)} synchronized 1 Hz rows to {args.output} "
         f"({rows[0][0]}.00 through {rows[-1][0]}.00, "
         f"window midpoint correction=-{midpoint_offset_ns / 1e9:g} s, "
-        f"RSS divisor={RSS_DIVISOR:g}, "
         f"maximum corrected integer-second offset={maximum_offset_ns / 1e6:.3f} ms)",
         file=sys.stderr,
     )

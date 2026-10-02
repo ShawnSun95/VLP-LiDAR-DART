@@ -87,7 +87,7 @@ cd /home/nvidia/VLP_LiDAR
 bash script/start_all.sh --record-bag
 ```
 
-按 Ctrl+C 后，脚本先等待录制进程退出、完成写盘，再自动调用 `export_rosbag_imu.py` 和 `export_rosbag_vlp.py`，请等待导出流程结束。导出使用两个脚本的默认参数：IMU 保留机体系和 header 时间戳，VLP 使用 1 秒 FFT 窗口中点修正、1 Hz 输出及 RSS 除以 1.27。若存在多个 `.db3` 分片，每片结果分别保存到 `rosbag/<分片文件名（不含扩展名）>/`，不合并分片。任一导出失败会报告错误、继续尝试其余导出，并返回非零状态；原始 rosbag 保留，可按 [IMU 文档](README_XSENS.md#rosbag-imu-导出)和 [VLP 文档](README_VLP.md#rosbag-导出)手动重试。
+按 Ctrl+C 后，脚本先等待录制进程退出、完成写盘，再自动调用 `export_rosbag_imu.py` 和 `export_rosbag_vlp.py`，请等待导出流程结束。导出使用两个脚本的默认参数：IMU 保留机体系和 header 时间戳，VLP 使用 1 秒 FFT 窗口中点修正、1 Hz 输出并保留录包中的 RSS（实时节点已除以 1.27）。若存在多个 `.db3` 分片，每片结果分别保存到 `rosbag/<分片文件名（不含扩展名）>/`，不合并分片。任一导出失败会报告错误、继续尝试其余导出，并返回非零状态；原始 rosbag 保留，可按 [IMU 文档](README_XSENS.md#rosbag-imu-导出)和 [VLP 文档](README_VLP.md#rosbag-导出)手动重试。
 
 该选项录制下面所有话题，使用当前已安装的 SQLite3 存储插件：
 

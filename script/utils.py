@@ -92,13 +92,15 @@ def load_vlp_config(yaml_path):
 
 def calculate_rss(Nled, Send_freq, DataSize, Receive_freq, mag, RSS):
     for i in range(Nled):
-        index = int(Send_freq[i] * DataSize / Receive_freq)
-        RSS[0, i] = np.max(mag[max(0, index - 5):min(len(mag), index + 5)])
+        # MATLAB int32 rounds positive values to nearest, with halves rounded up.
+        # Its one-based mag(int32(f*N/fs)+1) maps to this zero-based bin.
+        index = int(np.floor(Send_freq[i] * DataSize / Receive_freq + 0.5))
+        RSS[0, i] = mag[index] / 1.27
     return RSS
 
 
 def process_window(samples, config):
-    # Preserve original Hamming window, amplitude correction and peak search.
+    # Hamming window and amplitude correction; RSS uses the configured bins.
     mag = np.abs(np.fft.rfft(np.hamming(len(samples)) * samples))
     mag *= 2.0 / len(samples) * 1.852
     rss = np.zeros((1, config['Nled']))

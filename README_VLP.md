@@ -22,6 +22,8 @@ ros2 launch vlp_serial vlp_serial.launch.py \
 
 原始配置已保存到 `config/VLP_parameter.yaml`，保留全部三种标定，定位沿用原脚本的 `dynamic`。默认 2000 Hz ADC、2000 点 Hamming 窗、200 点步长，数据持续到达时输出 10 Hz；首帧需积累约 1 秒数据。实际频率也受发送速率和解算耗时影响。
 
+RSS 直接取每个 LED 配置频率对应的单个 FFT 频点，不在邻域搜索峰值。零基索引为 `floor(fhz*N/fs + 0.5)`，与 MATLAB 的 `int32(fhz*N/fs)+1` 一基索引一致（正数四舍五入，半整数向上）。频谱幅值为 `abs(rfft(samples*hamming(N)))*2/N*1.852`；选定频点后实时 RSS 再除以 `1.27`，用于话题发布、RSS CSV 和定位解算，导出时直接保留录包中的 RSS。
+
 ```bash
 # 指定配置，并保存串口原始字节和带处理时间戳的 RSS CSV
 ros2 launch vlp_serial vlp_serial.launch.py \
@@ -74,14 +76,14 @@ python3 script/export_rosbag_vlp.py log/sessions/<session>/rosbag/rosbag_0.db3 \
   log/sessions/<session>/rosbag/vlp_position_rss_1hz.txt
 ```
 
-导出列为：整秒时间、XYZ、六路 RSS、六个固定误差值。六路 RSS 在导出时统一除以 `1.27`。
+导出列为：整秒时间、XYZ、六路 RSS、六个固定误差值。六路 RSS 直接使用录包值，`/1.27` 已在实时节点执行。旧版未缩放的录包使用新版导出脚本时也会原样输出。
 实时节点在收齐并处理整个 FFT 窗口后发布，导出时用 `录包时间 - FFT窗口时长/2` 估计窗口中点时间，
 再按修正后的时间选取整秒最近邻，默认最大偏差 `0.2` 秒。例如 1 秒窗口下，输出时刻 `t` 选取约在 `t+0.5` 秒录到的消息。
-位置也由同一窗口的 RSS 求解，因此位置与 RSS 都采用这个时间修正；位置数值沿用录包中的解，不根据除以 `1.27` 后的 RSS 重新定位。
+位置也由同一窗口已除以 `1.27` 的 RSS 求解，因此位置与 RSS 都采用这个时间修正；位置数值沿用录包中的解，导出时不重新定位。
 
 `--fft-window-duration` 默认 `1.0` 秒，与当前 `config/VLP_parameter.yaml` 一致；处理其他窗口长度的录包时须显式传入录制时的长度。
-传 `--fft-window-duration 0` 可关闭时间修正（RSS 仍除以 `1.27`）。导出始终从原始 bag 读取，重复运行不会重复缩放。
-RSS 消息没有采样时间戳，这个修正不能消除串口缓冲、FFT 处理及录包延迟；邻域取峰方式也保持不变，并非完整复现 MATLAB 的固定频点处理。
+传 `--fft-window-duration 0` 可关闭时间修正。导出始终从原始 bag 读取，直接保留 RSS 数值。
+RSS 消息没有采样时间戳，这个修正不能消除串口缓冲、FFT 处理及录包延迟；实时滑动窗口的时序也不同于 MATLAB 离线函数的首尾窗口处理。
 
 ## 实时轨迹窗口
 

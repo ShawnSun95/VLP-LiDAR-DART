@@ -84,7 +84,7 @@ class ExportRosbagVlpTest(unittest.TestCase):
         self.assertEqual([row[0] for row in strict], [2])
         self.assertEqual(rss[1].bag_ns, 1_510_000_000)  # Preserve source timestamps.
 
-    def test_cli_scales_rss_and_reselects_frames_without_repeated_scaling(self):
+    def test_cli_preserves_rss_and_reselects_frames_without_scaling(self):
         with tempfile.TemporaryDirectory() as directory:
             bag = Path(directory) / 'sample.db3'
             output = Path(directory) / 'export.txt'
@@ -111,7 +111,7 @@ class ExportRosbagVlpTest(unittest.TestCase):
                     rss.add('I', 0, 4)  # data_offset
                     rss.add('I', 6, 4)
                     for led in range(6):
-                        rss.add('d', 1.27 * (i + led + 1), 8)
+                        rss.add('d', float(i + led + 1), 8)
                     connection.executemany(
                         'INSERT INTO messages (topic_id, timestamp, data) VALUES (?, ?, ?)',
                         [(1, timestamp + 5_000_000, bytes(point.data)),
