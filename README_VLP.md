@@ -24,6 +24,8 @@ ros2 launch vlp_serial vlp_serial.launch.py \
 
 RSS 直接取每个 LED 配置频率对应的单个 FFT 频点，不在邻域搜索峰值。零基索引为 `floor(fhz*N/fs + 0.5)`，与 MATLAB 的 `int32(fhz*N/fs)+1` 一基索引一致（正数四舍五入，半整数向上）。频谱幅值为 `abs(rfft(samples*hamming(N)))*2/N*1.852`；选定频点后实时 RSS 再除以 `1.27`，用于话题发布、RSS CSV 和定位解算，导出时直接保留录包中的 RSS。
 
+默认 `use_hamming:=true`。通过统一入口 `bash script/start_all.sh --no-hamming`，或单独启动时传入 `ros2 launch vlp_serial vlp_serial.launch.py use_hamming:=false`，可以关闭加窗。不加窗时频谱为 `abs(rfft(samples))*2/N`，不使用 `1.852` 窗补偿，选定频点的 RSS 仍除以 `1.27`。
+
 ```bash
 # 指定配置，并保存串口原始字节和带处理时间戳的 RSS CSV
 ros2 launch vlp_serial vlp_serial.launch.py \

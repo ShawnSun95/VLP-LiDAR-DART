@@ -27,6 +27,7 @@ class VlpSerialNode(Node):
             'port': 'auto', 'baud_rate': 115200, 'config_file': default_config,
             'dtr': True, 'rts': False,
             'frame_id': 'map', 'enable_position': True,
+            'use_hamming': True,
             'initial_position': [4.5604, 0.7996, 1.0],
             'lower_bounds': [0.0, 0.0, 0.0], 'upper_bounds': [10.0, 8.0, 3.0],
             'save_data': False, 'record_dir': str(Path.home() / 'vlp_records'),
@@ -40,6 +41,7 @@ class VlpSerialNode(Node):
         self.dtr = self.get_parameter('dtr').value
         self.rts = self.get_parameter('rts').value
         self.position_enabled = self.get_parameter('enable_position').value
+        self.use_hamming = self.get_parameter('use_hamming').value
         self.frame_id = self.get_parameter('frame_id').value
         self.position = np.array(self.get_parameter('initial_position').value, dtype=float)
         self.lower = np.array(self.get_parameter('lower_bounds').value, dtype=float)
@@ -88,6 +90,7 @@ class VlpSerialNode(Node):
         self.create_timer(interval, self.connect_serial)
         self.get_logger().info(
             f'FFT: {self.cfg["window_size"]} samples, fs={self.cfg["Receive_freq"]} Hz; '
+            f'window={"Hamming" if self.use_hamming else "none"}; '
             f'positioning={self.position_enabled}')
         self.connect_serial()
 
@@ -172,7 +175,7 @@ class VlpSerialNode(Node):
         return msg
 
     def publish_window(self, samples):
-        mag, rss, mean = process_window(samples, self.cfg)
+        mag, rss, mean = process_window(samples, self.cfg, use_hamming=self.use_hamming)
         stamp = self.get_clock().now()
         self.rss_pub.publish(self.array_message(rss, 'LED order: config fhz'))
         self.spectrum_pub.publish(self.array_message(

@@ -38,7 +38,8 @@ bash script/start_all.sh \
   --lidar-ip 192.168.2.176 \
   --vlp-port /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 \
   --record-bag \
-  --fastlio
+  --fastlio \
+  --no-hamming
 ```
 
 | 参数 | 默认值 / 作用 |
@@ -46,6 +47,7 @@ bash script/start_all.sh \
 | `--host-ip` | 读取当前雷达 JSON；必须是本机连接雷达的网口地址 |
 | `--lidar-ip` | 读取当前雷达 JSON；必须与雷达实际地址一致 |
 | `--vlp-port` | 默认 `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`（CH340 稳定路径）；也可填 `auto` 自动查找 |
+| `--no-hamming` | VLP FFT 不加窗，同时取消 Hamming 的 `1.852` 幅值补偿；不传则默认加 Hamming 窗 |
 | `--xfer-format` | `1`：Livox CustomMsg；`0`：PointCloud2，便于 RViz 显示 |
 | `--record-dir` | 工作空间 `log/sessions`；每次在此新建独立采集子目录 |
 | `--record-bag` | 开启 ROS 话题录制，停止后自动导出 Xsens IMU 和 VLP；不传则只保存 VLP 原始数据和 RSS CSV |
@@ -53,6 +55,8 @@ bash script/start_all.sh \
 | `--help` | 显示用法 |
 
 `--fastlio` 需先执行 `bash script/build_fastlio.sh` 编译，复用 `start_fastlio.sh --existing-sensors`，不会重复启动驱动。
+
+VLP 默认使用 Hamming 窗。若需要不加窗，运行 `bash script/start_all.sh --no-hamming`；可与 `--record-bag`、`--fastlio` 等选项一起使用。
 
 保持终端运行，启动后让 IMU 静止至少 6 秒以进行零偏估计。按 **Ctrl+C** 会停止本次启动的进程并关闭记录文件。任一受管理进程提前退出，脚本会停止其余进程并返回失败。设备无数据但驱动仍在运行时不会自动停止，需要通过话题检查确认采集正常。不要同时运行其他占用同一设备的驱动或串口检查程序。
 

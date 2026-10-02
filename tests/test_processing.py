@@ -31,7 +31,8 @@ def test_corruption_and_reconnect_reset():
     np.testing.assert_equal(parser.pop_window(2), [9, 10])
 
 
-def test_fft_amplitudes_and_configuration():
+@pytest.mark.parametrize('use_hamming', [True, False])
+def test_fft_amplitudes_and_configuration(use_hamming):
     cfg = load_vlp_config(ROOT / 'config/VLP_parameter.yaml')
     assert cfg['window_size'] == 2000 and cfg['hop_size'] == 200
     t = np.arange(2000) / cfg['Receive_freq']
@@ -39,10 +40,28 @@ def test_fft_amplitudes_and_configuration():
     samples = 1000 + np.sum([
         a * np.sin(2 * np.pi * f * t)
         for a, f in zip(amplitudes, cfg['Send_freq'])], axis=0)
-    mag, rss, mean = process_window(samples, cfg)
+    mag, rss, mean = process_window(samples, cfg, use_hamming=use_hamming)
     assert len(mag) == 1001
     assert mean == pytest.approx(1000)
     np.testing.assert_allclose(rss, amplitudes / 1.27, rtol=0.002)
+
+
+def test_fft_without_window_matches_full_fft_on_noninteger_tones():
+    cfg = load_vlp_config(ROOT / 'config/VLP_parameter.yaml')
+    n = cfg['window_size']
+    t = np.arange(n) / cfg['Receive_freq']
+    samples = 1000 + 30 * np.sin(2 * np.pi * 215.3 * t)
+    mag, rss, mean = process_window(samples, cfg, use_hamming=False)
+    reference = np.abs(np.fft.fft(samples))[:n // 2 + 1] * 2 / n
+    np.testing.assert_allclose(mag, reference, rtol=1e-12, atol=1e-12)
+    bins = np.floor(cfg['Send_freq'] * n / cfg['Receive_freq'] + 0.5).astype(int)
+    np.testing.assert_allclose(rss, reference[bins] / 1.27, rtol=1e-12, atol=1e-12)
+    assert mean == pytest.approx(np.mean(samples))
+    default_mag, default_rss, _ = process_window(samples, cfg)
+    hamming_mag, hamming_rss, _ = process_window(samples, cfg, use_hamming=True)
+    np.testing.assert_array_equal(default_mag, hamming_mag)
+    np.testing.assert_array_equal(default_rss, hamming_rss)
+    assert not np.allclose(mag, default_mag)
 
 
 @pytest.mark.parametrize('frequency, expected_bin', [

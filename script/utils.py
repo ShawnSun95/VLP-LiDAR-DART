@@ -99,10 +99,11 @@ def calculate_rss(Nled, Send_freq, DataSize, Receive_freq, mag, RSS):
     return RSS
 
 
-def process_window(samples, config):
-    # Hamming window and amplitude correction; RSS uses the configured bins.
-    mag = np.abs(np.fft.rfft(np.hamming(len(samples)) * samples))
-    mag *= 2.0 / len(samples) * 1.852
+def process_window(samples, config, use_hamming=True):
+    # Apply Hamming amplitude correction only when the window is enabled.
+    fft_samples = np.hamming(len(samples)) * samples if use_hamming else samples
+    mag = np.abs(np.fft.rfft(fft_samples))
+    mag *= 2.0 / len(samples) * (1.852 if use_hamming else 1.0)
     rss = np.zeros((1, config['Nled']))
     calculate_rss(config['Nled'], config['Send_freq'], len(samples),
                   config['Receive_freq'], mag, rss)

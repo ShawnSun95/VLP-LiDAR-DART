@@ -20,6 +20,7 @@ def generate_launch_description():
         ('config_file', config, str, 'VLP signal and calibration YAML'),
         ('frame_id', 'map', str, 'Coordinate frame of the calibrated LED positions'),
         ('enable_position', 'true', bool, 'Enable position solver using dynamic calibration'),
+        ('use_hamming', 'true', bool, 'Use Hamming window for FFT; false disables windowing'),
         ('save_data', 'false', bool, 'Save raw serial bytes and timestamped RSS CSV'),
         ('record_dir', str(Path.home() / 'vlp_records'), str, 'Recording directory'),
         ('reconnect_interval', '2.0', float, 'Seconds between serial connection attempts'),
