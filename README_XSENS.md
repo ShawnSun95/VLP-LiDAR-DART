@@ -64,7 +64,7 @@ python3 /home/nvidia/VLP_LiDAR/script/check_xsens_imu.py
 - `time_option: 1` 将 IMU 的 SampleTimeFine 采样计时在启动时对齐主机时间。
   这不是雷达与 IMU 的硬件同步，仍有初始传输延迟及长期时钟漂移。
   联调时需比较点云与 IMU 时间戳，确定硬件同步或实际时间偏差。
-- 正式定位时，雷达到 IMU 的旋转和平移外参必须按照实际安装测量/标定。当前流程测试按用户要求使用临时外参，不评估精度。
+- 当前 FAST-LIO 外参采用用户提供的 IMU 原点到 LiDAR 中心位移 `[0.027, -0.122, 0.016]` m；两者安装角相同，旋转为单位阵，在线外参估计关闭。平移分量在 IMU 机体系中表达。
 - 本次检查中现有 `/livox/lidar` 类型为 `sensor_msgs/msg/PointCloud2`。
   如果后续选用的 FAST-LIO 分支要求 Livox `CustomMsg`，请以 `start_mid360.sh` 的
   第三个参数 `1` 启动雷达驱动，并核对每点时间字段。

@@ -1,0 +1,80 @@
+# integration scheme
+scheme: 2 # 1: loose 2: tight
+imu_type: 2 # 1: dji_imu 2: openlog 3: i300
+INS_only: false
+is_NHC: false
+
+# 数据文件
+# Data files
+imufile: "dataset/260918/1/imu_body.txt"
+vlpfile: "dataset/260918/1/vlp_position_rss_1hz.txt"
+outputpath: "dataset/260918/1/"
+
+# 时间信息, s     NOT CHANGE
+# Processing time parameters
+windows: 10
+starttime: 1789727429  # 两份数据共同起始整秒
+endtime: 1789727456
+# vlp_integration_interval: 1.0 # VLP参与优化时间间隔(s)
+
+# 初始化信息
+# Initialization parameters
+initcoordinate: [30.52963352, 114.35024305,  39.4609]  # 我们这组数据不需要计算g
+initpos: [ 2.79, 5.64, 0.88] # bug, should be NED, not NEU  # what?  # AAAA
+initvel: [ 0, 0, 0 ]   # 北东地速度 (NED velocity), m/s
+initatt: [ -0.8, 0.0, 90.0 ] # RPY, deg; ENU中机体x朝局部-y、y朝局部+x，转NED后yaw=+90
+
+# IMU初始误差
+# IMU constant biases
+initgb: [-833.176559, -87.014769, 247.123109]  # 起始静止段均值，内部机体系，deg/hr
+initab: [0, 0, 0]  # 初始加表零偏 (accelerometer biases), mGal
+
+# IMU原始数据频率, Hz
+# IMU data rate
+imudatarate: 200
+
+# 安装参数
+# Installation parameters
+antlever: [ 0.100, 0.032, 0.005 ]  # IMU→PD, m；原始xyz/ENU [3.2, 10.0, -0.5] cm 经 [y,x,-z] 转为内部机体系
+odolever: [ 0, 0, 0 ]  # 里程计杆臂 (odometer lever), IMU前右下方向, m
+bodyangle: [ 0.0, 0.0, 0.0 ] # IMU到载体安装角 RPY, deg；本次安装角均为0
+
+odometer:
+    isuseodo: false             # use odometer
+
+    std: [ 0.05, 0.05, 0.05 ]   # 里程标准差 (vehicle velocity standard deviation), m/s
+    srw: 100                    # 比例因子误差 (odometer scale-factor standard deviation), PPM
+
+# IMU噪声建模参数
+# IMU noise parameters
+imumodel:
+    arw: 0.6  # deg/sqrt(hr)
+    vrw: 0.05  # m/s/sqrt(hr)
+    gbstd: 10  # deg/hr
+    abstd: 15  # mGal
+    corrtime: 1  # hr
+
+# vlp parameters
+NLED: 6
+vlp_corr: true
+LED: [4.5604,0.7996,2.9900,4.2862,2.1105,2.9900,4.5802,3.4361,2.9900,6.5215,3.1602,2.9900,6.5806,2.1225,2.9900,6.6521,0.9161,2.9900]
+emission_power: [152.1205, 138.0382, 167.5161, 138.3205, 121.9980, 133.0103]  # a
+lamber_coef: [0.4313, 0.3485, 0.5762, 0.7756, 0.5558, 0.9801]  # M
+
+# vlp仿真中断配置
+# vlp outage parameters
+isuseoutage: false
+outagetime: 36
+outagelen: 2
+outageperiod: 9999
+
+# 固定阈值VLP抗差 (m)
+# a fixed threshold for VLP outlier-culling using positioning standard deviation
+vlpthreshold: 5
+
+# 初始节点姿态/速度软约束；只在初始节点仍处于窗口时生效。
+# 中心采用 initatt/initvel，不约束后续节点静止，不固定位置或零偏。
+initial_state_prior:
+    enabled: true
+    attitude_std_deg: [2.0, 2.0, 5.0]  # 局部旋转 XYZ 标准差，deg
+    velocity_std: [0.05, 0.05, 0.05]   # 导航系速度标准差，m/s

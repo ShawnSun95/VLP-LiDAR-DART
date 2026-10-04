@@ -78,7 +78,7 @@ def main():
     stopping = False
     children = []
     status = {'mode': 'online', 'imu_topic': '/imu/data', 'existing_sensors': args.existing_sensors,
-              'use_sim_time': False, 'extrinsics': 'See config.yaml; default transform is uncalibrated',
+              'use_sim_time': False, 'extrinsics': 'See config.yaml for the LiDAR-to-IMU transform',
               'parameter_overrides': {'use_sim_time': False, 'publish.map_en': False, 'pcd_save.pcd_save_en': False},
               'source_commit': subprocess.check_output(['git', '-C', str(WS / 'src/FAST_LIO'), 'rev-parse', 'HEAD'], text=True).strip()}
     result = 0

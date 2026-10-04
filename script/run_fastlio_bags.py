@@ -145,7 +145,7 @@ def run(bag, output, config, rate, rviz=None):
               'source_commit': subprocess.check_output(['git', '-C', str(WS / 'src/FAST_LIO'), 'rev-parse', 'HEAD'], text=True).strip(),
               'parameter_overrides': {'pcd_save.pcd_save_en': False, 'publish.map_en': False, 'use_sim_time': True},
               'map_description': 'Accumulated /cloud_registered XYZI in camera_init frame',
-              'imu_topic': '/imu/data', 'extrinsics': 'uncalibrated pipeline-test placeholders'}
+              'imu_topic': '/imu/data', 'extrinsics': 'See config.yaml for the LiDAR-to-IMU transform'}
     try:
         with (output / 'mapping.log').open('w') as mapping_log, (output / 'playback.log').open('w') as playback_log:
             mapping = subprocess.Popen([str(exe), '--ros-args', '--params-file', str(config),

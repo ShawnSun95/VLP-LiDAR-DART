@@ -26,10 +26,11 @@
       b_gyr_cov: 0.0001
       fov_degree: 360.0
       det_range: 100.0
-      # Pipeline test only: the sensors have no fixed/calibrated transform.
-      # p_imu = extrinsic_R * p_lidar + extrinsic_T. These are placeholders.
+      # IMU origin -> LiDAR center: [2.7, -12.2, 1.6] cm, shared xyz/ENU axes.
+      # p_imu = extrinsic_R * p_lidar + extrinsic_T; T in meters in IMU body axes.
+      # Same mounting orientation: extrinsic_R is identity; keep extrinsics fixed.
       extrinsic_est_en: false
-      extrinsic_T: [0.0, 0.0, 0.0]
+      extrinsic_T: [0.027, -0.122, 0.016]
       extrinsic_R: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
     publish:
       path_en: true

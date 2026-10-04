@@ -74,9 +74,29 @@ python3 -m pytest tests -q
 ## rosbag 导出
 
 ```bash
+python3 script/export_rosbag_imu.py log/sessions/<session>/rosbag/rosbag_0.db3 \
+  log/sessions/<session>/rosbag/imu_body.txt
 python3 script/export_rosbag_vlp.py log/sessions/<session>/rosbag/rosbag_0.db3 \
   log/sessions/<session>/rosbag/vlp_position_rss_1hz.txt
 ```
+
+先导出 IMU，再导出 VLP。VLP 导出默认同时生成同目录的 `ob_gins_vlp.yaml`，模板为
+`config/ob_gins_vlp_template.yaml`（基于 `OB_GINS_VLP/config/260918.yaml`，安装参数已按当前实测值更新）。仅更新六项：
+`imufile`、`vlpfile` 使用实际输出文件的绝对路径；`outputpath` 指向自动创建的同目录
+`ob_gins_output/`；`starttime`、`endtime` 取 IMU 时间范围内实际存在的第一个和最后一个 VLP 整秒历元；
+`initpos` 取共同起始历元对应的录包实时定位结果，按 `[y, x, z]` 从 ENU 写成 NEU，精度与 VLP 文件一致。
+融合程序会自行对 Z 取负并应用杆臂补偿，导出时不重复处理。其余参数、注释和格式均保留模板内容。
+当前 IMU→PD 杆臂按原始共同 xyz（ENU 轴向）测量为 `[3.2, 10.0, -0.5]` cm，即 `[0.032, 0.100, -0.005]` m。
+OB_GINS_VLP 在 `imu_type: 2` 下将 IMU 分量按 `[y, x, -z]` 转为内部机体系，
+因此模板中的 `antlever` 为 `[0.100, 0.032, 0.005]` m。IMU 与 PD 同向安装，`bodyangle` 保持 `[0.0, 0.0, 0.0]` 度；
+`initatt` 表示采集开始时相对于导航系的初始姿态，不能用安装角替换。
+后续导出会继承更新后的安装参数；已经导出的 YAML 是独立副本，需要同步更新或重新导出，融合结果需重新运行才会使用新杆臂。
+时间来自实际导出数据：VLP 已做 FFT 窗口中点修正，不再修正；IMU 必须使用与 VLP 相同时间基准的绝对时间，
+不能单独使用 `--relative-time`。共同历元少于两个、IMU 文件缺失或无效时返回非零状态，不覆盖已有输出。
+
+用 `--imu-file /path/to/imu.txt` 指定已有 IMU 文件，`--config-template /path/to/template.yaml`
+指定模板，`--config-output /path/to/config.yaml` 指定配置输出位置。模板中这六项须各自为单行顶层字段。
+只需要 VLP 文件时，加 `--no-config`，无需 IMU 文件或配置模板。
 
 导出列为：整秒时间、XYZ、六路 RSS、六个固定误差值。六路 RSS 直接使用录包值，`/1.27` 已在实时节点执行。旧版未缩放的录包使用新版导出脚本时也会原样输出。
 实时节点在收齐并处理整个 FFT 窗口后发布，导出时用 `录包时间 - FFT窗口时长/2` 估计窗口中点时间，

@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""Export 1 Hz VLP data using estimated FFT-window midpoint times."""
+"""Export 1 Hz VLP data and an OB_GINS_VLP configuration using an IMU export.
+
+Only the Python standard library is required. Configuration generation preserves
+the template text except for six top-level fields.
+"""
 
 from __future__ import annotations
 
 import argparse
 import bisect
+import json
 import math
+import re
 import sqlite3
 import sys
+import tempfile
 from contextlib import closing
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Iterator, Sequence, TypeVar
 
@@ -22,12 +30,21 @@ POSITION_TYPE = "geometry_msgs/msg/PointStamped"
 RSS_TOPIC = "/vlp/rss"
 RSS_TYPE = "std_msgs/msg/Float64MultiArray"
 FIXED_ERRORS = (0.5, 2, 0.5, 0.5, 0.5, 0.5)
+DEFAULT_CONFIG_TEMPLATE = Path(__file__).resolve().parents[1] / "config/ob_gins_vlp_template.yaml"
 
 
 @dataclass(frozen=True)
 class TimedVector:
     bag_ns: int
     values: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class FusionConfig:
+    text: str
+    starttime: int
+    endtime: int
+    result_dir: Path
 
 
 def decode_point_stamped(data: bytes, bag_ns: int) -> TimedVector:
@@ -140,16 +157,155 @@ def synchronized_rows(
         yield second, position, rss
 
 
+def read_imu_time_range(path: Path) -> tuple[Decimal, Decimal]:
+    """Read actual exported timestamps without rounding Unix times to floats."""
+    first = previous = None
+    with path.open(encoding="ascii") as stream:
+        for line_number, line in enumerate(stream, 1):
+            fields = line.split()
+            if not fields:
+                continue
+            if len(fields) != 7:
+                raise ValueError(f"{path}:{line_number}: expected 7 IMU columns")
+            try:
+                timestamp = Decimal(fields[0])
+            except InvalidOperation as error:
+                raise ValueError(f"{path}:{line_number}: invalid IMU timestamp") from error
+            if not timestamp.is_finite():
+                raise ValueError(f"{path}:{line_number}: non-finite IMU timestamp")
+            if previous is not None and timestamp < previous:
+                raise ValueError(f"{path}:{line_number}: IMU timestamps go backwards")
+            if first is None:
+                first = timestamp
+            previous = timestamp
+    if first is None or previous is None:
+        raise ValueError(f"IMU file contains no samples: {path}")
+    return first, previous
+
+
+def split_yaml_comment(value: str) -> tuple[str, str]:
+    """Find an inline comment while respecting quoted path strings."""
+    quote = None
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if quote == '"' and char == "\\":
+            index += 2
+            continue
+        if quote == "'" and value[index:index + 2] == "''":
+            index += 2
+            continue
+        if quote is not None:
+            if char == quote:
+                quote = None
+        elif index == 0 and char in ("'", '"'):
+            quote = char
+        elif char == "#" and (index == 0 or value[index - 1].isspace()):
+            return value[:index], value[index:]
+        index += 1
+    return value, ""
+
+
+def replace_config_fields(template: str, replacements: dict[str, str]) -> str:
+    """Replace only single-line top-level values; retain all other text."""
+    counts = dict.fromkeys(replacements, 0)
+    lines = []
+    for line in template.splitlines(keepends=True):
+        content = line.rstrip("\r\n")
+        newline = line[len(content):]
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):([ \t]*)(.*)$", content)
+        if match is not None and match[1] in replacements:
+            key, spacing, payload = match.groups()
+            old_value, comment = split_yaml_comment(payload)
+            stripped = old_value.strip()
+            if (not stripped or stripped.startswith(("|", ">"))
+                    or (stripped.startswith("[") and not stripped.endswith("]"))):
+                raise ValueError(f"template field {key!r} must have a single-line value")
+            trailing = old_value[len(old_value.rstrip(" \t")):]
+            content = f"{key}:{spacing or ' '}{replacements[key]}{trailing}{comment}"
+            counts[key] += 1
+        lines.append(content + newline)
+    invalid = [key for key, count in counts.items() if count != 1]
+    if invalid:
+        raise ValueError("template must contain each field exactly once: " + ", ".join(invalid))
+    return "".join(lines)
+
+
+def prepare_fusion_config(
+    rows: Sequence[tuple[int, TimedVector, TimedVector]],
+    imu_file: Path,
+    vlp_file: Path,
+    template_file: Path,
+    precision: int,
+) -> FusionConfig:
+    imu_start, imu_end = read_imu_time_range(imu_file)
+    common_rows = [row for row in rows if imu_start <= Decimal(row[0]) <= imu_end]
+    if len(common_rows) < 2:
+        raise ValueError(
+            "VLP and IMU must share at least two exported VLP epochs; "
+            "use IMU absolute timestamps on the same clock as VLP"
+        )
+    starttime, position, _ = common_rows[0]
+    endtime = common_rows[-1][0]
+    # The real-time solution uses the LED's ENU coordinates. The YAML expects
+    # NEU: OB_GINS_VLP negates Z itself and applies the PD-to-IMU lever arm.
+    x, y, z = position.values
+    result_dir = vlp_file.resolve().parent / "ob_gins_output"
+    replacements = {
+        "imufile": json.dumps(str(imu_file.resolve()), ensure_ascii=False),
+        "vlpfile": json.dumps(str(vlp_file.resolve()), ensure_ascii=False),
+        "outputpath": json.dumps(str(result_dir), ensure_ascii=False),
+        "starttime": str(starttime),
+        "endtime": str(endtime),
+        "initpos": f"[{y:.{precision}f}, {x:.{precision}f}, {z:.{precision}f}]",
+    }
+    with template_file.open(encoding="utf-8", newline="") as stream:
+        config_text = replace_config_fields(stream.read(), replacements)
+    return FusionConfig(config_text, starttime, endtime, result_dir)
+
+
+def write_config(path: Path, text: str) -> None:
+    """Publish a complete YAML file without leaving a partially written file."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=path.parent,
+            prefix=f".{path.name}.", suffix=".tmp", delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(text)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Export /vlp/position and /vlp/rss at integer FFT-window midpoint "
             "seconds (estimated from bag timestamps). Output: time, x, y, z, "
-            "six recorded RSS values, six fixed error values."
+            "six recorded RSS values, six fixed error values. Also generate an "
+            "OB_GINS_VLP YAML using an existing IMU export unless --no-config is set."
         )
     )
     parser.add_argument("bag", type=Path, help="path to rosbag_*.db3")
     parser.add_argument("output", type=Path, help="output text file")
+    parser.add_argument(
+        "--imu-file", type=Path,
+        help="existing IMU export (default: imu_body.txt beside the VLP output)",
+    )
+    parser.add_argument(
+        "--config-template", type=Path, default=DEFAULT_CONFIG_TEMPLATE,
+        help="OB_GINS_VLP template (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--config-output", type=Path,
+        help="output YAML (default: ob_gins_vlp.yaml beside the VLP output)",
+    )
+    parser.add_argument(
+        "--no-config", action="store_true", help="export only VLP, without generating YAML",
+    )
     parser.add_argument(
         "--max-offset",
         type=float,
@@ -173,10 +329,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="decimal places for position and RSS values (default: %(default)s)",
     )
     args = parser.parse_args(argv)
+    args.bag = args.bag.expanduser()
+    args.output = args.output.expanduser()
+    args.imu_file = (args.imu_file or args.output.parent / "imu_body.txt").expanduser()
+    args.config_template = args.config_template.expanduser()
+    args.config_output = (args.config_output or args.output.parent / "ob_gins_vlp.yaml").expanduser()
     if not args.bag.is_file():
         parser.error(f"bag database does not exist: {args.bag}")
     if args.output.resolve() == args.bag.resolve():
         parser.error("output must not overwrite the rosbag database")
+    if not args.no_config:
+        inputs = {args.bag.resolve(), args.imu_file.resolve(), args.config_template.resolve()}
+        if args.output.resolve() in inputs or args.config_output.resolve() in inputs:
+            parser.error("VLP and YAML outputs must not overwrite the bag, IMU file or template")
+        if args.output.resolve() == args.config_output.resolve():
+            parser.error("VLP and YAML outputs must be different files")
     if not math.isfinite(args.max_offset) or args.max_offset < 0:
         parser.error("--max-offset must be a finite non-negative number")
     if not math.isfinite(args.fft_window_duration) or args.fft_window_duration < 0:
@@ -201,22 +368,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         rows = list(synchronized_rows(positions, rss_samples, tolerance_ns, midpoint_offset_ns))
         if not rows:
             raise ValueError("no synchronized integer-second samples were found")
+        for _, position, rss in rows:
+            if len(position.values) != 3:
+                raise ValueError("position message does not contain exactly 3 values")
+            if len(rss.values) != 6:
+                raise ValueError(f"RSS message contains {len(rss.values)} values, expected 6")
+
+        # Validate dependencies and render before replacing either output. A
+        # missing IMU, invalid template or insufficient overlap keeps old exports.
+        config = None
+        if not args.no_config:
+            config = prepare_fusion_config(
+                rows, args.imu_file, args.output, args.config_template, args.precision,
+            )
+            args.config_output.parent.mkdir(parents=True, exist_ok=True)
+            config.result_dir.mkdir(parents=True, exist_ok=True)
 
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("w", encoding="ascii", newline="\n") as stream:
             for second, position, rss in rows:
-                if len(position.values) != 3:
-                    raise ValueError("position message does not contain exactly 3 values")
-                if len(rss.values) != 6:
-                    raise ValueError(
-                        f"RSS message contains {len(rss.values)} values, expected 6"
-                    )
                 # RSS is already scaled by the real-time node.
                 measured = position.values + rss.values
                 fields = [f"{second}.00"]
                 fields.extend(f"{value:.{args.precision}f}" for value in measured)
                 fields.extend(str(value) for value in FIXED_ERRORS)
                 stream.write("\t".join(fields) + "\n")
+        if config is not None:
+            write_config(args.config_output, config.text)
     except (CdrError, OSError, sqlite3.Error, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -235,6 +413,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"maximum corrected integer-second offset={maximum_offset_ns / 1e6:.3f} ms)",
         file=sys.stderr,
     )
+    if config is not None:
+        print(
+            f"generated OB_GINS_VLP config at {args.config_output} "
+            f"(common VLP/IMU epochs: {config.starttime} through {config.endtime}, "
+            "initpos=ENU to NEU at the first common epoch)",
+            file=sys.stderr,
+        )
     return 0
 
 

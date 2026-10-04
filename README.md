@@ -73,7 +73,9 @@ log/sessions/20260918_180000_xxxxxxxx/
     ├── metadata.yaml
     ├── *.db3
     ├── imu_body.txt          # /imu/data，机体系角速度和加速度
-    └── vlp_position_rss_1hz.txt # VLP 位置、RSS 和固定误差值
+    ├── vlp_position_rss_1hz.txt # VLP 位置、RSS 和固定误差值
+    ├── ob_gins_vlp.yaml      # 共同时段、起始 VLP 位置及数据绝对路径
+    └── ob_gins_output/       # 融合结果输出目录
 ```
 
 - `*_light.bin`：串口实际收到的原始字节，内容协议为逗号分隔的 ASCII ADC 整数；不是浮点二进制数组，也没有逐样本硬件时间戳。
@@ -92,6 +94,14 @@ bash script/start_all.sh --record-bag
 ```
 
 按 Ctrl+C 后，脚本先等待录制进程退出、完成写盘，再自动调用 `export_rosbag_imu.py` 和 `export_rosbag_vlp.py`，请等待导出流程结束。导出使用两个脚本的默认参数：IMU 保留机体系和 header 时间戳，VLP 使用 1 秒 FFT 窗口中点修正、1 Hz 输出并保留录包中的 RSS（实时节点已除以 1.27）。若存在多个 `.db3` 分片，每片结果分别保存到 `rosbag/<分片文件名（不含扩展名）>/`，不合并分片。任一导出失败会报告错误、继续尝试其余导出，并返回非零状态；原始 rosbag 保留，可按 [IMU 文档](README_XSENS.md#rosbag-imu-导出)和 [VLP 文档](README_VLP.md#rosbag-导出)手动重试。
+
+IMU 和 VLP 导出成功后，会在各自输出目录同时生成 `ob_gins_vlp.yaml` 和 `ob_gins_output/`。
+配置基于 `config/ob_gins_vlp_template.yaml`，只更新数据路径、结果目录、实际共同时段和起始 VLP 位置，
+其余参数保持不变。可通过 `--config-template /path/to/template.yaml` 更换模板。
+默认模板采用当前 IMU→PD 杆臂：原始 xyz（ENU 轴向）为 `[3.2, 10.0, -0.5]` cm，
+转换到融合内部机体系后 `antlever: [0.100, 0.032, 0.005]` m，安装角保持零。新导出配置自动继承模板；已有配置需同步更新或重新导出。
+本次 IMU 导出失败时仍尝试单独导出 VLP，并跳过配置生成；配置校验失败时也会尝试保留 VLP 文本，整体返回非零状态。
+字段更新及坐标约定见 [VLP 导出文档](README_VLP.md#rosbag-导出)。
 
 该选项录制下面所有话题，使用当前已安装的 SQLite3 存储插件：
 
@@ -200,4 +210,4 @@ colcon build --packages-select vlp_serial --symlink-install
 
 ## FAST-LIO2 离线与在线建图
 
-已接入官方 FAST_LIO 的 ROS2 分支，使用 MID360 点云和外接 MTi-G-710 IMU。编译执行 `bash script/build_fastlio.sh`，离线处理并显示点云/轨迹执行 `bash script/run_fastlio_bags.sh --rviz`。在线建图可在统一入口上加 `--fastlio`（自动打开 RViz）；也可单独执行 `bash script/start_fastlio.sh`，已有采集节点时加 `--existing-sensors`。保存结果可用 `bash script/view_fastlio.sh <结果目录>` 查看。配置、输出和验证说明见 [FAST-LIO2 文档](README_FASTLIO.md)。当前外参为跑通流程使用的临时值，结果不用于精度评估。
+已接入官方 FAST_LIO 的 ROS2 分支，使用 MID360 点云和外接 MTi-G-710 IMU。编译执行 `bash script/build_fastlio.sh`，离线处理并显示点云/轨迹执行 `bash script/run_fastlio_bags.sh --rviz`。在线建图可在统一入口上加 `--fastlio`（自动打开 RViz）；也可单独执行 `bash script/start_fastlio.sh`，已有采集节点时加 `--existing-sensors`。保存结果可用 `bash script/view_fastlio.sh <结果目录>` 查看。配置、输出和验证说明见 [FAST-LIO2 文档](README_FASTLIO.md)。当前外参采用用户提供的安装位移及单位旋转，在线外参估计关闭。
