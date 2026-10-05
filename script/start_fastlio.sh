@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Generate online LiDAR/IMU reference trajectories.
 set -eo pipefail
 WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$WS/script/xsens_env.sh"

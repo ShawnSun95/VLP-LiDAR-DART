@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Read raw ADC bytes with the Windows-tested 115200/8N1, DTR on, RTS off."""
+"""Check raw ADC reception at 115200/8N1, DTR on, RTS off."""
 import argparse
 import time
 import serial

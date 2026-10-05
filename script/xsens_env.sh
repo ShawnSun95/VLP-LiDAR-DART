@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Source this file to use the workspace and its locally installed ROS messages.
+# Source this file in a configured ROS 2 terminal to load the workspace and local messages.
 XSENS_WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-source /opt/ros/humble/setup.bash
 if [[ -f "$XSENS_WS/install/setup.bash" ]]; then
   source "$XSENS_WS/install/setup.bash"
 fi

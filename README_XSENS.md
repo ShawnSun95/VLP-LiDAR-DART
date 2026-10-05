@@ -1,6 +1,10 @@
-# Xsens MTi-G-710 / ROS 2 Humble
+# VLP-LiDAR-DART：Xsens MTi-G-710 IMU
 
-设备：Jetson Orin NX，Ubuntu 22.04，ROS 2 Humble。
+外接 Xsens IMU 为数据采集、FAST-LIO 参考轨迹及后续 VLP/INS 融合实验提供 `/imu/data`。统一入口与模块关系见 [主 README](README.md)。
+
+以下命令均从仓库根目录执行，终端需已配置 ROS 2 环境。上游 ROS 2 分支声明兼容 Foxy、Humble 和 Jazzy；本项目的 Xsens 采集目前仅在 ROS 2 Humble 版本上测试通过，其他 ROS 2 版本尚未验证。
+
+测试设备与环境：Jetson Orin NX，Ubuntu 22.04，ROS 2 Humble。
 USB 序列号：`07782A2A`；内核串口驱动：`xsens_mt`。
 
 ROS 驱动源码：
@@ -26,20 +30,19 @@ https://github.com/xsenssupport/Xsens_MTi_ROS_Driver_and_Ntrip_Client/tree/ros2
 ## 启动
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
+cd VLP-LiDAR-DART
 bash script/start_xsens.sh
 ```
 
 启动后保持设备静止至少 6 秒：上游驱动会在开始测量时请求一次陀螺零偏估计。
 Ctrl-C 可停止节点并释放串口。每次只启动一个驱动实例。
-启动脚本自动加载 ROS 环境和本地消息依赖。
+启动脚本加载工作空间和本地消息依赖。
 
 ## 查看数据
 
 在另一个终端运行：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 source script/xsens_env.sh
 ros2 topic echo /imu/data --once
 ros2 topic hz /imu/data
@@ -48,8 +51,8 @@ ros2 topic hz /imu/data
 也可以自动检查约 12 秒的数据，输出频率、时间戳单调性、加速度和角速度字段完整性：
 
 ```bash
-source /home/nvidia/VLP_LiDAR/script/xsens_env.sh
-python3 /home/nvidia/VLP_LiDAR/script/check_xsens_imu.py
+source script/xsens_env.sh
+python3 script/check_xsens_imu.py
 ```
 
 参数文件：`config/xsens_mti710.yaml`。
@@ -60,14 +63,12 @@ python3 /home/nvidia/VLP_LiDAR/script/check_xsens_imu.py
 
 - IMU 话题：`/imu/data`，类型 `sensor_msgs/msg/Imu`，frame_id 为 `imu_link`。
 - 加速度单位为 m/s²，包含重力；角速度单位为 rad/s。
-- 在所选 ROS 2 FAST-LIO 分支的配置中，将 `common.imu_topic` 设为 `/imu/data`。
+- 本项目的 `config/fastlio_mid360_mti710.yaml` 已将 `common.imu_topic` 设为 `/imu/data`，使用外接 Xsens IMU；MID360 内置 `/livox/imu` 可录制用于检查。
 - `time_option: 1` 将 IMU 的 SampleTimeFine 采样计时在启动时对齐主机时间。
   这不是雷达与 IMU 的硬件同步，仍有初始传输延迟及长期时钟漂移。
   联调时需比较点云与 IMU 时间戳，确定硬件同步或实际时间偏差。
 - 当前 FAST-LIO 外参采用用户提供的 IMU 原点到 LiDAR 中心位移 `[0.027, -0.122, 0.016]` m；两者安装角相同，旋转为单位阵，在线外参估计关闭。平移分量在 IMU 机体系中表达。
-- 本次检查中现有 `/livox/lidar` 类型为 `sensor_msgs/msg/PointCloud2`。
-  如果后续选用的 FAST-LIO 分支要求 Livox `CustomMsg`，请以 `start_mid360.sh` 的
-  第三个参数 `1` 启动雷达驱动，并核对每点时间字段。
+- 本项目的 FAST-LIO 输入为 Livox `CustomMsg`，请以 `start_mid360.sh` 的第三个参数 `1` 启动雷达；统一入口默认 `--xfer-format 1`，单独在线 FAST-LIO 入口强制使用该格式。
 - 官方 FAST-LIO2 的安装、外接 IMU 配置及 rosbag 回放入口见 [FAST-LIO2 文档](README_FASTLIO.md)。
 
 ## rosbag IMU 导出
@@ -92,7 +93,6 @@ python3 script/export_rosbag_imu.py log/sessions/<session>/rosbag/rosbag_0.db3 \
 ## 重新编译
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 bash script/build_xsens.sh
 ```
 

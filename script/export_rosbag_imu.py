@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export sensor_msgs/msg/Imu records from a ROS 2 sqlite3 bag.
+"""Export IMU data from a ROS 2 sqlite3 bag for VLP/INS experiments.
 
 The output has no header and contains seven tab-separated columns:
 time[s], wx, wy, wz [rad/s], ax, ay, az [m/s^2].
@@ -264,7 +264,7 @@ def write_records(
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Export a ROS 2 sensor_msgs/msg/Imu topic to seven tab-separated "
+            "VLP-LiDAR-DART: export a ROS 2 sensor_msgs/msg/Imu topic to seven tab-separated "
             "columns: time, wx, wy, wz, ax, ay, az."
         )
     )

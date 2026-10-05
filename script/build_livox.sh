@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
+# Build the Livox SDK2 and MID360 ROS 2 driver.
 set -eo pipefail
 WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$WS"
-source /opt/ros/humble/setup.bash
 if ! pkg-config --exists apr-1 || ! { pkg-config --exists pcl_common || pkg-config --exists pcl_common-1.12; }; then
   echo '请先执行: sudo apt-get install -y libapr1-dev libpcl-dev ros-humble-pcl-conversions' >&2
   exit 1

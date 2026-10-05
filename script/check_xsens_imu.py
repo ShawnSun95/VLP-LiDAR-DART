@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Observe actual ROS IMU messages for ten seconds and report their validity."""
+"""Observe Xsens ROS IMU messages for 12 seconds and report validity."""
 import json
 import math
 import statistics

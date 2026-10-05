@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export 1 Hz VLP data and an OB_GINS_VLP configuration using an IMU export.
+"""Export 1 Hz VLP data and an OB_GINS_VLP configuration for fusion experiments.
 
 Only the Python standard library is required. Configuration generation preserves
 the template text except for six top-level fields.
@@ -283,7 +283,7 @@ def write_config(path: Path, text: str) -> None:
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Export /vlp/position and /vlp/rss at integer FFT-window midpoint "
+            "VLP-LiDAR-DART: export /vlp/position and /vlp/rss at integer FFT-window midpoint "
             "seconds (estimated from bag timestamps). Output: time, x, y, z, "
             "six recorded RSS values, six fixed error values. Also generate an "
             "OB_GINS_VLP YAML using an existing IMU export unless --no-config is set."

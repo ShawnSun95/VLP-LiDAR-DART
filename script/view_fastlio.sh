@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# View saved reference trajectories and registered point clouds.
 set -eo pipefail
 WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$WS/script/xsens_env.sh"

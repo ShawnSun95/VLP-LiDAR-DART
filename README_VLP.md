@@ -1,12 +1,14 @@
-# VLP 串口节点（ROS2 Humble）
+# VLP-LiDAR-DART：VLP 数据采集、定位与导出
+
+本模块采集可见光接收器原始 ADC，计算六路 LED 的 RSS 和实时位置，并准备后续 VLP/INS 融合实验的输入。统一采集入口与 LiDAR 参考轨迹见 [主 README](README.md)。本模块基于 ROS 2，目前仅在 ROS 2 Humble 版本上测试通过，其他 ROS 2 版本需适配并验证。
+
+以下命令均从仓库根目录执行，终端需已配置 ROS 2 环境。
 
 `script/real_time_main.py` 是 ROS2 节点，`script/utils.py` 负责串口分包、FFT、RSS 和定位。`src/vlp_serial` 将这两个文件安装为 ROS2 包，使用本工作区时请保留相对目录结构。
 
 ## 编译与启动
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
-source /opt/ros/humble/setup.bash
 colcon build --packages-select vlp_serial --symlink-install
 source install/setup.bash
 ros2 launch vlp_serial vlp_serial.launch.py
@@ -29,8 +31,8 @@ RSS 直接取每个 LED 配置频率对应的单个 FFT 频点，不在邻域搜
 ```bash
 # 指定配置，并保存串口原始字节和带处理时间戳的 RSS CSV
 ros2 launch vlp_serial vlp_serial.launch.py \
-  config_file:=/home/nvidia/VLP_LiDAR/config/VLP_parameter.yaml \
-  save_data:=true record_dir:=/home/nvidia/VLP_LiDAR/log/vlp
+  config_file:=config/VLP_parameter.yaml \
+  save_data:=true record_dir:=log/vlp
 
 # 只计算 RSS，不解算坐标
 ros2 launch vlp_serial vlp_serial.launch.py enable_position:=false
@@ -112,8 +114,6 @@ RSS 消息没有采样时间戳，这个修正不能消除串口缓冲、FFT 处
 保持串口采集/录制节点运行，另开桌面终端：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
-source /opt/ros/humble/setup.bash
 source install/setup.bash
 ros2 launch vlp_serial vlp_trajectory.launch.py
 ```

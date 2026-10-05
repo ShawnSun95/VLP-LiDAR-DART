@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Build the external Xsens IMU ROS 2 driver.
 set -eo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/xsens_env.sh"
 cd "$XSENS_WS"

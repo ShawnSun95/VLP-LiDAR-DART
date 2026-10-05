@@ -2,7 +2,7 @@
 <package format="3">
   <name>vlp_serial</name>
   <version>0.1.0</version>
-  <description>Serial ADC acquisition, FFT RSS extraction and VLP positioning.</description>
+  <description>VLP-LiDAR-DART VLP module: serial ADC acquisition, FFT RSS extraction and positioning.</description>
   <maintainer email="nvidia@example.com">nvidia</maintainer>
   <license>Proprietary</license>
   <buildtool_depend>ament_cmake</buildtool_depend>

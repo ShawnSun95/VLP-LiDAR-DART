@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Build the FAST-LIO reference trajectory module.
 set -eo pipefail
 WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$WS"

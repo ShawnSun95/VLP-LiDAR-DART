@@ -1,14 +1,18 @@
-# MID360 + Xsens IMU + VLP 采集工作空间
+# VLP-LiDAR-DART
 
-运行环境：Jetson Orin NX、Ubuntu 22.04、ROS 2 Humble。统一入口为 `script/start_all.sh`，同时启动 MID360 雷达、Xsens MTi-G-710 IMU 和 VLP 串口节点，默认保存 VLP 原始串口数据及 RSS CSV。
+DART 表示 **D**ata **A**cquisition and **R**eference **T**rajectories（数据采集与参考轨迹）。本项目面向后续可见光定位（VLP）与惯性导航（INS）融合实验，采集 VLP、LiDAR 和 IMU 数据，并通过 FAST-LIO2 生成算法对比与误差评估所需的参考轨迹。
+
+本项目基于 Linux 和 ROS 2，可在适配依赖与脚本后迁移至其他 ROS 2 发行版（如 Jazzy）。**目前仅在 ROS 2 Humble 版本上测试通过，其他 ROS 2 版本尚未验证。** 测试硬件和系统为 Jetson Orin NX、Ubuntu 22.04。现有构建脚本和本地消息依赖仍按 Humble 配置；切换版本时需调整发行版参数、依赖包及 Python 路径，并重新编译验证。
+
+统一入口为 `script/start_all.sh`，同时启动 MID360 雷达、Xsens MTi-G-710 IMU 和 VLP 串口节点，默认保存 VLP 原始串口数据及 RSS CSV。
 
 ## 下载完整工作空间
 
-本仓库通过 Git 子模块固定 Livox ROS 驱动、Xsens ROS 2 驱动和 Livox SDK2 的版本。首次下载时，请将 `<主仓库地址>` 替换为实际地址：
+本仓库通过 Git 子模块固定 FAST-LIO、Livox ROS 驱动、Xsens ROS 2 驱动和 Livox SDK2 的版本。首次下载：
 
 ```bash
-git clone --recurse-submodules <主仓库地址> VLP_LiDAR
-cd VLP_LiDAR
+git clone --recurse-submodules https://github.com/ShawnSun95/VLP-LiDAR-DART.git
+cd VLP-LiDAR-DART
 ```
 
 如果已经克隆主仓库，或拉取了新的主仓库提交，执行：
@@ -19,12 +23,13 @@ git submodule update --init --recursive
 
 直接下载主仓库 ZIP 不包含子模块源码。下载完成后，仍需按各设备说明安装依赖并编译。
 
+本文命令均从仓库根目录执行，终端需已配置所用版本的 ROS 2 环境；另开终端时也先进入仓库根目录。入口脚本通过自身位置定位工作空间，已有本地目录可继续使用原名。
+
 ## 一键启动
 
 在已经完成编译的当前工作空间执行：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 bash script/start_all.sh
 ```
 
@@ -89,7 +94,6 @@ log/sessions/20260918_180000_xxxxxxxx/
 最方便的方法是在统一启动时加上 `--record-bag`：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 bash script/start_all.sh --record-bag
 ```
 
@@ -118,7 +122,6 @@ IMU 和 VLP 导出成功后，会在各自输出目录同时生成 `ob_gins_vlp.
 也可以不加 `--record-bag`，在另一个终端单独录制雷达和 IMU：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 source script/xsens_env.sh
 mkdir -p log/bags
 ros2 bag record -s sqlite3 \
@@ -131,10 +134,10 @@ ros2 bag record -s sqlite3 \
 录制开始后观察订阅成功的提示。结束后查看录制内容，确认各话题的消息数量不是零：
 
 ```bash
-source /home/nvidia/VLP_LiDAR/script/xsens_env.sh
+source script/xsens_env.sh
 # 将路径替换为本次真实的 rosbag 目录
-ros2 bag info /完整路径/rosbag
-ros2 bag play /完整路径/rosbag
+ros2 bag info log/sessions/20260918_180000_xxxxxxxx/rosbag
+ros2 bag play log/sessions/20260918_180000_xxxxxxxx/rosbag
 ```
 
 回放前先停止实际传感器节点，避免同名话题混入实时数据。回放 CustomMsg 需要加载本工作空间环境；复制数据到其他机器时也需安装相应消息包，并完整复制 bag 目录。
@@ -146,7 +149,6 @@ ros2 bag play /完整路径/rosbag
 终端 1：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 source script/xsens_env.sh
 python3 script/livox_to_pointcloud2.py --ros-args -p use_sim_time:=true
 ```
@@ -154,7 +156,6 @@ python3 script/livox_to_pointcloud2.py --ros-args -p use_sim_time:=true
 终端 2：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 source script/xsens_env.sh
 rviz2 -d config/livox_replay.rviz --ros-args -p use_sim_time:=true
 ```
@@ -162,7 +163,6 @@ rviz2 -d config/livox_replay.rviz --ros-args -p use_sim_time:=true
 终端 3（将路径替换为本次采集目录）：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 source script/xsens_env.sh
 ros2 bag play log/sessions/20260918_180144_jo16ak4x/rosbag --clock --loop
 ```
@@ -180,7 +180,6 @@ ros2 bag play log/sessions/20260918_180144_jo16ak4x/rosbag --clock --loop
 另开终端加载环境，下面的频率检查命令逐条执行，每条按 Ctrl+C 退出：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 source script/xsens_env.sh
 ros2 topic list -t
 ros2 topic hz /livox/lidar
@@ -195,7 +194,6 @@ ros2 topic hz /vlp/rss
 当前工作空间已有构建结果。迁移机器或修改源码后，先按照各设备文档准备依赖，再执行：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 bash script/build_livox.sh
 bash script/build_xsens.sh
 source script/xsens_env.sh
@@ -208,6 +206,6 @@ colcon build --packages-select vlp_serial --symlink-install
 
 统一启动和 rosbag 录制不等于传感器硬件同步。本工作空间尚未完成雷达、IMU、VLP 的时间同步和外参标定；VLP 的 `map` 坐标系来自 LED 标定。
 
-## FAST-LIO2 离线与在线建图
+## FAST-LIO2 参考轨迹与建图
 
-已接入官方 FAST_LIO 的 ROS2 分支，使用 MID360 点云和外接 MTi-G-710 IMU。编译执行 `bash script/build_fastlio.sh`，离线处理并显示点云/轨迹执行 `bash script/run_fastlio_bags.sh --rviz`。在线建图可在统一入口上加 `--fastlio`（自动打开 RViz）；也可单独执行 `bash script/start_fastlio.sh`，已有采集节点时加 `--existing-sensors`。保存结果可用 `bash script/view_fastlio.sh <结果目录>` 查看。配置、输出和验证说明见 [FAST-LIO2 文档](README_FASTLIO.md)。当前外参采用用户提供的安装位移及单位旋转，在线外参估计关闭。
+已接入官方 FAST_LIO 的 ROS2 分支，使用 MID360 点云和外接 MTi-G-710 IMU，生成后续 VLP/INS 融合实验的参考轨迹。编译执行 `bash script/build_fastlio.sh`，离线处理并显示点云/轨迹执行 `bash script/run_fastlio_bags.sh --rviz`。在线建图可在统一入口上加 `--fastlio`（自动打开 RViz）；也可单独执行 `bash script/start_fastlio.sh`，已有采集节点时加 `--existing-sensors`。保存结果可用 `bash script/view_fastlio.sh <结果目录>` 查看。配置、输出和验证说明见 [FAST-LIO2 文档](README_FASTLIO.md)。当前外参采用用户提供的安装位移及单位旋转，在线外参估计关闭。

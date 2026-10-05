@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish a visualization PointCloud2 from Livox CustomMsg without changing the bag."""
+"""Visualize Livox CustomMsg as PointCloud2 without changing the bag."""
 import struct
 
 import rclpy

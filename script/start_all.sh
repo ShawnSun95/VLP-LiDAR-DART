@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start all sensors in supervised process groups; preserve ROS setup compatibility.
+# Collect VLP/LiDAR/IMU data and optional FAST-LIO reference trajectories.
 set -eo pipefail
 WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$WS/script/xsens_env.sh"
@@ -17,7 +17,9 @@ import tempfile
 import time
 
 ws = Path(sys.argv[1])
-parser = argparse.ArgumentParser(prog='bash script/start_all.sh', description='同时启动 MID360、Xsens IMU 和 VLP，始终保存 VLP 原始数据。')
+parser = argparse.ArgumentParser(
+    prog='bash script/start_all.sh',
+    description='VLP-LiDAR-DART：同时采集 MID360、Xsens IMU 和 VLP 数据，始终保存 VLP 原始数据；可选生成 FAST-LIO 参考轨迹。')
 parser.add_argument('--host-ip', help='连接雷达的本机 IPv4，默认读取 config/MID360_config.json')
 parser.add_argument('--lidar-ip', help='雷达 IPv4，默认读取 config/MID360_config.json')
 parser.add_argument('--xfer-format', choices=['0', '1'], default='1', help='1=CustomMsg（默认），0=PointCloud2')
@@ -28,7 +30,7 @@ parser.add_argument('--record-dir', type=Path, default=ws / 'log' / 'sessions', 
 parser.add_argument('--record-bag', action='store_true', help='同时录制雷达、两路 IMU 和 VLP 结果话题，停止后自动导出 Xsens IMU、VLP 和融合配置')
 parser.add_argument('--config-template', type=Path, default=ws / 'config/ob_gins_vlp_template.yaml',
                     help='自动导出融合配置时使用的模板（默认：config/ob_gins_vlp_template.yaml）')
-parser.add_argument('--fastlio', action='store_true', help='同时启动在线 FAST-LIO 并打开 RViz（接入本次启动的雷达和 Xsens IMU）')
+parser.add_argument('--fastlio', action='store_true', help='生成在线 FAST-LIO 参考轨迹并打开 RViz（MID360 CustomMsg + 外接 Xsens IMU；要求 --xfer-format 1）')
 args = parser.parse_args(sys.argv[2:])
 
 try:
@@ -76,8 +78,8 @@ commands.extend([
 if args.fastlio:
     commands.append(('FAST-LIO', ['bash', str(ws / 'script/start_fastlio.sh'), '--existing-sensors',
                                   '--output', str(session / 'fastlio')]))
-print(f'采集目录：{session}\n雷达：{lidar}，本机：{host}\nVLP 原始记录：已开启；rosbag：{"已开启" if args.record_bag else "未开启"}；'
-      f'在线 FAST-LIO：{"已开启（含 RViz）" if args.fastlio else "未开启"}', flush=True)
+print(f'VLP-LiDAR-DART 数据采集\n采集目录：{session}\n雷达：{lidar}，本机：{host}\nVLP 原始记录：已开启；rosbag：{"已开启" if args.record_bag else "未开启"}；'
+      f'FAST-LIO 参考轨迹：{"已开启（含 RViz）" if args.fastlio else "未开启"}', flush=True)
 print(f'VLP FFT 窗：{"不加窗" if args.no_hamming else "Hamming"}', flush=True)
 print('启动后请保持 IMU 静止至少 6 秒。按 Ctrl+C 统一停止并保存文件。', flush=True)
 children = []

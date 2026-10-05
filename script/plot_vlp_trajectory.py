@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Display VLP XY trajectory plus raw ADC, FFT spectrum and 6-LED RSS; no serial access."""
+"""Display VLP trajectory, raw ADC, FFT and 6-LED RSS from ROS topics."""
 from collections import deque
 from pathlib import Path
 import time
@@ -56,7 +56,7 @@ class TrajectoryPlotter(Node):
         self.freqs = np.arange(size // 2 + 1) * fs / size
 
         self.fig = plt.figure(figsize=(14, 8))
-        self.fig.canvas.manager.set_window_title('VLP trajectory')
+        self.fig.canvas.manager.set_window_title('VLP-LiDAR-DART | VLP trajectory and signals')
         grid = self.fig.add_gridspec(3, 2, width_ratios=[1.0, 1.2],
                                      hspace=0.55, wspace=0.22)
         self.window_seconds = size / fs

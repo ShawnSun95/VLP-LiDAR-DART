@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay ROS2 bags through official FAST_LIO and save checked TUM/PCD outputs."""
+"""Replay ROS 2 bags through FAST-LIO to save reference TUM trajectories and PCD maps."""
 import argparse
 import json
 import math

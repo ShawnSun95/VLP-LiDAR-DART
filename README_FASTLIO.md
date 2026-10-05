@@ -1,6 +1,10 @@
-# 官方 FAST-LIO2：MID360 + MTi-G-710 离线与在线建图
+# VLP-LiDAR-DART：FAST-LIO2 参考轨迹与建图
 
-源码为 [hku-mars/FAST_LIO 的 ROS2 分支](https://github.com/hku-mars/FAST_LIO/tree/ROS2)，固定提交 `a4743b095409588842a5b30ddfa27e29d2f99164`，位于 `src/FAST_LIO`，包含官方 ikd-Tree 子模块。算法源码未修改。环境为本工作空间的 Jetson Orin NX / Ubuntu 22.04 / ROS 2 Humble。
+本模块使用 MID360 点云与外接 MTi-G-710 IMU，在线或离线生成后续 VLP/INS 融合实验所需的参考轨迹，同时保存配准点云供检查和可视化。项目概览与统一采集入口见 [主 README](README.md)。
+
+以下命令均从仓库根目录执行，终端需已配置 ROS 2 环境。本项目的 FAST-LIO 构建、回放及在线入口目前仅在 ROS 2 Humble 版本上测试通过；其他 ROS 2 版本需适配依赖和回放接口后验证。
+
+源码为 [hku-mars/FAST_LIO 的 ROS2 分支](https://github.com/hku-mars/FAST_LIO/tree/ROS2)，固定提交 `a4743b095409588842a5b30ddfa27e29d2f99164`，位于 `src/FAST_LIO`，包含官方 ikd-Tree 子模块。上游要求 ROS 2 Foxy 及以上，推荐 Humble。算法源码未修改，本项目测试环境为 Jetson Orin NX / Ubuntu 22.04 / ROS 2 Humble。
 
 当前配置采用用户提供的安装外参：IMU 原点到 LiDAR 中心的位移为 `[2.7, -12.2, 1.6]` cm，按共同 xyz（ENU 轴向）换算为 `[0.027, -0.122, 0.016]` m。两者安装角相同，旋转矩阵为单位阵，关闭在线外参估计。FAST-LIO 使用 `p_imu = extrinsic_R * p_lidar + extrinsic_T`，平移分量须在 IMU 机体系中表达。
 
@@ -9,17 +13,16 @@
 工作空间首次下载后初始化子模块，已下载时不必重复克隆：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
+cd VLP-LiDAR-DART
 git submodule update --init --recursive
 bash script/build_fastlio.sh
 ```
 
-构建脚本加载现有 Livox 消息与 ROS 环境，仅编译 `fast_lio`，默认使用两个编译任务，可用 `BUILD_JOBS=1 bash script/build_fastlio.sh` 降低内存占用。依赖包括本工作空间的 `livox_ros_driver2`、Eigen、PCL、`pcl_ros`、`pcl_conversions`；此次机器已有这些依赖。
+构建脚本加载工作空间与本地消息依赖，仅编译 `fast_lio`，默认使用两个编译任务，可用 `BUILD_JOBS=1 bash script/build_fastlio.sh` 降低内存占用。依赖包括本工作空间的 `livox_ros_driver2`、Eigen、PCL、`pcl_ros`、`pcl_conversions`；此次机器已有这些依赖。
 
 ## 离线：回放、点云与轨迹可视化
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 bash script/run_fastlio_bags.sh --rviz
 ```
 
@@ -61,7 +64,6 @@ bash script/view_fastlio.sh \
 先连接 MID360 网线和 MTi-G-710 USB，确认本机雷达网口 IP 与 `config/MID360_config.json` 一致，然后执行：
 
 ```bash
-cd /home/nvidia/VLP_LiDAR
 bash script/start_fastlio.sh
 ```
 

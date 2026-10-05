@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
+# Start MID360 point cloud and internal IMU acquisition.
 set -eo pipefail
 WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
-  echo "用法: bash $0 <Orin连接雷达的网口IPv4> <MID360的IPv4> [1=FAST-LIO CustomMsg（默认）, 0=RViz PointCloud2]" >&2
+  echo "VLP-LiDAR-DART | 用法: bash $0 <Orin连接雷达的网口IPv4> <MID360的IPv4> [1=FAST-LIO CustomMsg（默认）, 0=RViz PointCloud2]" >&2
   exit 2
 fi
 XFER_FORMAT="${3:-1}"
@@ -14,7 +15,6 @@ if [ ! -f "$WS/install/setup.bash" ]; then
   echo '驱动尚未编译，请先运行 bash script/build_livox.sh' >&2
   exit 1
 fi
-source /opt/ros/humble/setup.bash
 source "$WS/install/setup.bash"
 export LD_LIBRARY_PATH="$WS/.local/livox-sdk2/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 mkdir -p "$WS/config" "$WS/log/ros"

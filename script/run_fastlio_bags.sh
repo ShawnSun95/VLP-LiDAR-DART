@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Generate reference trajectories from recorded ROS 2 bags.
 set -eo pipefail
 WS="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$WS/script/xsens_env.sh"

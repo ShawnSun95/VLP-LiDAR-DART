@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Start external Xsens IMU acquisition on /imu/data.
 set -eo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/xsens_env.sh"
 cd "$XSENS_WS"

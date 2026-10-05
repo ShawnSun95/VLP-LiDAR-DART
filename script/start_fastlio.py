@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Supervise online MID360 + MTi-G-710 + FAST-LIO, with RViz and result capture."""
+"""Generate online FAST-LIO reference trajectories from MID360 + Xsens IMU."""
 import argparse
 from contextlib import ExitStack
 from datetime import datetime
@@ -103,7 +103,7 @@ def main():
         children.append((name, process))
         print(f'已启动 {name}；日志 {output / (name + ".log")}', flush=True)
 
-    print(f'在线 FAST-LIO，结果目录：{output}', flush=True)
+    print(f'VLP-LiDAR-DART：在线 FAST-LIO 参考轨迹，结果目录：{output}', flush=True)
     print('使用外接 /imu/data；请保持传感器静止至少 6 秒。Ctrl+C 或关闭 RViz 统一停止并保存。', flush=True)
     try:
         with ExitStack() as stack:

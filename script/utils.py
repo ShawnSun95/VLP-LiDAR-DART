@@ -1,4 +1,4 @@
-"""Signal processing and incremental comma-delimited ADC parsing."""
+"""VLP signal processing and incremental comma-delimited ADC parsing."""
 from collections import deque
 import numpy as np
 import yaml

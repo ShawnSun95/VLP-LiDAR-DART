@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded live map/path visualization and a viewer for saved FAST-LIO results."""
+"""Visualize live or saved FAST-LIO reference trajectories and maps."""
 import argparse
 from collections import OrderedDict, deque
 from contextlib import contextmanager
@@ -159,7 +159,7 @@ def read_result(directory):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='打开已保存的 FAST-LIO 点云与运动轨迹，无需重新运行算法')
+    parser = argparse.ArgumentParser(description='VLP-LiDAR-DART：查看已保存的 FAST-LIO 参考轨迹与点云，无需重新运行算法')
     parser.add_argument('result', type=Path, help='包含 map.pcd 和 trajectory.tum 的 session 结果目录')
     parser.add_argument('--no-rviz', action='store_true', help='仅发布显示话题')
     parser.add_argument('--duration', type=float, default=0, help='运行秒数，默认持续到关闭 RViz 或 Ctrl+C')
