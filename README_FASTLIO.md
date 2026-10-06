@@ -104,6 +104,23 @@ bash script/start_fastlio.sh --existing-sensors
 
 在线和离线入口默认均读取上述安装外参；修改配置后需重新启动 FAST-LIO 才会生效，无需重新编译。
 
+## 在线实时性能检查
+
+在 `start_all.sh --fastlio` 或在线入口运行期间，另开相同 ROS 域的终端执行：
+
+```bash
+source script/xsens_env.sh
+python3 script/monitor_fastlio.py --duration 60
+```
+
+脚本以 `raw=True` 订阅 `/livox/lidar`、`/imu/data` 和 `/Odometry`，只读取序列化消息头，避免把 Livox 点云中的每个点转换成 Python 对象。`ros2 topic delay /livox/lidar` 的完整消息转换可能拖慢监测端，测得的延迟需用此轻量入口核实。退出只停止监测，不停止传感器或算法。
+
+每两秒显示实际接收频率，以及最近十秒的 `age` 均值、P95、最大值和距离最后接收消息的时间。`age` 是监测端系统时间减消息时间戳，单位毫秒，包含时钟偏移、传输和调度开销。雷达 Header 标记扫描开始，里程计标记扫描结束，不能直接相减当作算法耗时；IMU `age` 接近零也不证明传感器已完成硬件同步。`--duration 0` 可持续监测，`--interval` 和 `--window` 调整输出间隔及统计窗口，单位秒。
+
+10 Hz 输入时，每帧处理预算约 100 ms。应同时检查输出频率是否跟上输入、`age` 是否持续增长，以及长时间运行的耗时、内存和轨迹表现。监测端接收频率也可能受 DDS、QoS 和本机调度影响，单项指标不能确定瓶颈。
+
+如需核心算法耗时，把算法 YAML 中的 `runtime_pos_log_enable` 设为 `true` 后重启。正常退出时写入 `src/FAST_LIO/Log/fast_lio_time_log.csv`，`total time` 单位为秒；该项不包含全部预处理、点云发布和显示开销。每次记录都会覆盖同一 CSV，比较不同配置时应先复制保存。
+
 ## 显示配置与资源占用
 
 统一 RViz 配置为 `config/fastlio.rviz`，Fixed Frame 为 `camera_init`：
