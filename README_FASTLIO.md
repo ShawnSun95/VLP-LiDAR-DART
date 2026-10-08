@@ -2,6 +2,10 @@
 
 本模块使用 MID360 点云与外接 MTi-G-710 IMU，在线或离线生成后续 VLP/INS 融合实验所需的参考轨迹，同时保存配准点云供检查和可视化。项目概览与统一采集入口见 [主 README](README.md)。
 
+固定地图自动重定位使用 `bash script/start_all.sh --localize`，也可在现有 `start_fastlio.sh` 或回放入口传入 `--fixed-map`。代码集中在 `src/fastlio_localization` ROS 2 包中，地图坐标约定、跨 session 检查和用法见 [固定地图定位说明](src/fastlio_localization/README.md)。
+
+统一采集时使用 `bash script/start_all.sh --localize --record-bag`，同时启动全部传感器、FAST-LIO 和实时定位，并保存地图坐标位姿；无界面加 `--no-rviz`。
+
 以下命令均从仓库根目录执行，终端需已配置 ROS 2 环境。本项目的 FAST-LIO 构建、回放及在线入口目前仅在 ROS 2 Humble 版本上测试通过；其他 ROS 2 版本需适配依赖和回放接口后验证。
 
 源码为 [hku-mars/FAST_LIO 的 ROS2 分支](https://github.com/hku-mars/FAST_LIO/tree/ROS2)，固定提交 `a4743b095409588842a5b30ddfa27e29d2f99164`，位于 `src/FAST_LIO`，包含官方 ikd-Tree 子模块。上游要求 ROS 2 Foxy 及以上，推荐 Humble。算法源码未修改，本项目测试环境为 Jetson Orin NX / Ubuntu 22.04 / ROS 2 Humble。

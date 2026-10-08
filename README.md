@@ -2,6 +2,8 @@
 
 DART 表示 **D**ata **A**cquisition and **R**eference **T**rajectories（数据采集与参考轨迹）。本项目面向后续可见光定位（VLP）与惯性导航（INS）融合实验，采集 VLP、LiDAR 和 IMU 数据，并通过 FAST-LIO2 生成算法对比与误差评估所需的参考轨迹。
 
+当前分支增加了 [固定地图与自动重定位](src/fastlio_localization/README.md)，支持把不同 session 的 FAST-LIO 轨迹统一到指定的地图坐标系，并持续匹配固定地图校正漂移。定位代码、配置与测试集中在 `src/fastlio_localization` ROS 2 包中。
+
 本项目基于 Linux 和 ROS 2，可在适配依赖与脚本后迁移至其他 ROS 2 发行版（如 Jazzy）。**目前仅在 ROS 2 Humble 版本上测试通过，其他 ROS 2 版本尚未验证。** 测试硬件和系统为 Jetson Orin NX、Ubuntu 22.04。现有构建脚本和本地消息依赖仍按 Humble 配置；切换版本时需调整发行版参数、依赖包及 Python 路径，并重新编译验证。
 
 统一入口为 `script/start_all.sh`，同时启动 MID360 雷达、Xsens MTi-G-710 IMU 和 VLP 串口节点，默认保存 VLP 原始串口数据及 RSS CSV。
@@ -57,9 +59,21 @@ bash script/start_all.sh \
 | `--record-dir` | 工作空间 `log/sessions`；每次在此新建独立采集子目录 |
 | `--record-bag` | 开启 ROS 话题录制，停止后自动导出 Xsens IMU 和 VLP；不传则只保存 VLP 原始数据和 RSS CSV |
 | `--fastlio` | 同时启动在线 FAST-LIO 并自动打开 RViz，接入本次的 `/livox/lidar` 和 `/imu/data`，结果存到采集目录的 `fastlio/` |
+| `--localize` | 同时启动 FAST-LIO 和实时自动重定位，加载 `log/fixed_maps/130152_start`，RViz 使用 `map` 坐标系 |
+| `--fixed-map <目录>` | 使用其他固定地图进行实时定位，同时启用 FAST-LIO，无需再传 `--localize` |
+| `--localization-config <yaml>` | 指定固定地图定位参数，配合 `--localize` 或 `--fixed-map` |
+| `--no-rviz` | FAST-LIO/地图定位不打开图形窗口 |
 | `--help` | 显示用法 |
 
 `--fastlio` 需先执行 `bash script/build_fastlio.sh` 编译，复用 `start_fastlio.sh --existing-sensors`，不会重复启动驱动。
+
+在当前固定地图中采集、实时定位并录包：
+
+```bash
+bash script/start_all.sh --localize --record-bag
+```
+
+`--localize` 自动启动 FAST-LIO 和定位后端，复用本入口启动的传感器。终端显示自动定位状态及首个地图位姿；无需手动填写初始位置或航向。地图坐标轨迹保存在本次采集目录的 `fastlio/localization/trajectory.tum`。无界面加 `--no-rviz`，地图文件和定位配置在设备启动前检查。用法与验证范围见 [固定地图定位说明](src/fastlio_localization/README.md#统一采集与实时定位)。
 
 VLP 默认使用 Hamming 窗。若需要不加窗，运行 `bash script/start_all.sh --no-hamming`；可与 `--record-bag`、`--fastlio` 等选项一起使用。
 
@@ -118,6 +132,8 @@ IMU 和 VLP 导出成功后，会在各自输出目录同时生成 `ob_gins_vlp.
 | `/vlp/rss` | 六路 LED RSS | `std_msgs/msg/Float64MultiArray` |
 | `/vlp/mean` | ADC 窗口均值 | `std_msgs/msg/Float64` |
 | `/vlp/spectrum` | FFT 幅值谱 | `std_msgs/msg/Float64MultiArray` |
+
+同时启用 `--localize` 或 `--fixed-map` 时，录包还包含 `/localization/odometry`、`/localization/status`、`/tf` 和 `/tf_static`（存在发布时）。地图位姿未确认前不发布定位里程计，后续按前端频率输出；定位计算默认每 0.5 秒更新地图校正。
 
 也可以不加 `--record-bag`，在另一个终端单独录制雷达和 IMU：
 

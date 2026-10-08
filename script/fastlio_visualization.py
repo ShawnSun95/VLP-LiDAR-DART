@@ -48,13 +48,13 @@ def stop_process(process):
 
 
 @contextmanager
-def rviz_session(enabled, log_path, sim_time=False, static_result=False):
+def rviz_session(enabled, log_path, sim_time=False, static_result=False, config_path=None):
     process = None
     try:
         if enabled:
             if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
                 raise RuntimeError('没有图形显示环境；请在桌面终端运行，或选择无 RViz 模式。')
-            rviz_config = WS / 'config/fastlio.rviz'
+            rviz_config = Path(config_path) if config_path else WS / 'config/fastlio.rviz'
             if static_result:
                 config = yaml.safe_load(rviz_config.read_text())
                 config['Visualization Manager']['Displays'] = [d for d in config['Visualization Manager']['Displays']
@@ -66,7 +66,9 @@ def rviz_session(enabled, log_path, sim_time=False, static_result=False):
                 process = subprocess.Popen([str(exe), '-d', str(rviz_config),
                     '--ros-args', '-p', f'use_sim_time:={str(sim_time).lower()}'],
                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-            print(f'RViz：累计点云 /fastlio/map，运动轨迹 /fastlio/path；日志 {log_path}', flush=True)
+            topics = ('固定地图 /localization/map，定位轨迹 /localization/path' if config_path
+                      else '累计点云 /fastlio/map，运动轨迹 /fastlio/path')
+            print(f'RViz：{topics}；日志 {log_path}', flush=True)
         yield process
     finally:
         stop_process(process)

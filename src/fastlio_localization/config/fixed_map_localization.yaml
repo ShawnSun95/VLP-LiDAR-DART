@@ -1,0 +1,16 @@
+/**:
+  ros__parameters:
+    # Matching runs in a worker; FAST-LIO keeps publishing at its original rate.
+    matching_interval_s: 0.5
+    correction_timeout_s: 2.0
+    min_overlap: 0.65
+    max_rmse_m: 0.10
+    max_plane_rmse_m: 0.06
+    min_geometry_condition: 0.0001
+    max_ambiguity_ratio: 0.92
+    confirmation_frames: 2
+    confirmation_translation_m: 0.15
+    confirmation_rotation_deg: 5.0
+    max_tracking_correction_m: 0.30
+    max_tracking_correction_deg: 10.0
+    tracking_failures_before_lost: 3

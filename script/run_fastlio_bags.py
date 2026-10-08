@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Replay ROS 2 bags through FAST-LIO to save reference TUM trajectories and PCD maps."""
 import argparse
+from contextlib import nullcontext
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import signal
@@ -24,13 +26,25 @@ from rclpy.signals import SignalHandlerOptions
 from fastlio_visualization import LiveView, rviz_session, stop_process
 
 WS = Path(__file__).resolve().parents[1]
+LOCALIZATION_PACKAGE = WS / 'src/fastlio_localization'
+
+
+def localization_environment():
+    """Run the workspace package directly, including before its first colcon build."""
+    env = dict(os.environ)
+    env['PYTHONPATH'] = os.pathsep.join(filter(None, (
+        str(LOCALIZATION_PACKAGE), env.get('PYTHONPATH'))))
+    env['VLP_LIDAR_WORKSPACE'] = str(WS)
+    env['OPENBLAS_NUM_THREADS'] = env.get('LOCALIZATION_BLAS_THREADS', '1')
+    env['OMP_NUM_THREADS'] = env.get('LOCALIZATION_BLAS_THREADS', '1')
+    return env
 
 
 stop = stop_process
 
 
 class Capture(Node):
-    def __init__(self, output):
+    def __init__(self, output, visualize=True):
         super().__init__('fastlio_replay_capture')
         self.trajectory = (output / 'trajectory.tum').open('w')
         self.points = (output / 'points.bin').open('wb')
@@ -38,7 +52,7 @@ class Capture(Node):
         self.received_stamps = {'lidar': [], 'imu': []}
         self.first_stamp = None
         self.last_stamp = None
-        self.view = LiveView(self)
+        self.view = LiveView(self) if visualize else None
         self.invalid = 0
         self.nonmonotonic = 0
         self.create_subscription(Odometry, '/Odometry', self.odom, QoSProfile(depth=1000))
@@ -71,7 +85,8 @@ class Capture(Node):
         self.last_stamp = stamp
         self.trajectory.write(f'{stamp_ns // 10**9}.{stamp_ns % 10**9:09d} ' + ' '.join(f'{v:.9f}' for v in values) + '\n')
         self.count('odometry')
-        self.view.odom(msg)
+        if self.view is not None:
+            self.view.odom(msg)
 
     def cloud(self, msg):
         fields = {f.name: f for f in msg.fields}
@@ -89,10 +104,11 @@ class Capture(Node):
         points[valid].tofile(self.points)
         self.counts['points'] += int(valid.sum())
         self.count('clouds')
-        self.view.cloud(points[valid], msg.header)
+        if self.view is not None:
+            self.view.cloud(points[valid], msg.header)
 
     def finish(self, output):
-        if rclpy.ok():
+        if rclpy.ok() and self.view is not None:
             self.view.finish()
         self.trajectory.close()
         self.points.close()
@@ -107,7 +123,7 @@ class Capture(Node):
         self.destroy_node()
 
 
-def run(bag, output, config, rate, rviz=None):
+def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_config=None):
     output.mkdir(parents=True, exist_ok=False)
     shutil.copy2(config, output / 'config.yaml')
     expected = {'lidar': 0, 'imu': 0}
@@ -139,31 +155,48 @@ def run(bag, output, config, rate, rviz=None):
             'max_gap_s': float(intervals.max()) if len(intervals) else None,
             'nonmonotonic': int((intervals <= 0).sum())}
     exe = Path(get_package_prefix('fast_lio')) / 'lib/fast_lio/fastlio_mapping'
-    capture = Capture(output)
-    mapping = player = None
+    capture = Capture(output, visualize=not fixed_map)
+    mapping = player = localizer = None
     status = {'bag': str(bag), 'expected': expected, 'input_stats': input_stats, 'rate': rate,
               'source_commit': subprocess.check_output(['git', '-C', str(WS / 'src/FAST_LIO'), 'rev-parse', 'HEAD'], text=True).strip(),
               'parameter_overrides': {'pcd_save.pcd_save_en': False, 'publish.map_en': False, 'use_sim_time': True},
               'map_description': 'Accumulated /cloud_registered XYZI in camera_init frame',
               'imu_topic': '/imu/data', 'extrinsics': 'See config.yaml for the LiDAR-to-IMU transform'}
     try:
-        with (output / 'mapping.log').open('w') as mapping_log, (output / 'playback.log').open('w') as playback_log:
+        with (output / 'mapping.log').open('w') as mapping_log, (output / 'playback.log').open('w') as playback_log, \
+                ((output / 'localization.log').open('w') if fixed_map else nullcontext()) as localization_log:
+            if fixed_map:
+                localizer = subprocess.Popen(['python3', '-m', 'fastlio_localization.localizer',
+                    '--map', str(fixed_map), '--config', str(localization_config or LOCALIZATION_PACKAGE / 'config/fixed_map_localization.yaml'),
+                    '--output', str(output / 'localization'), '--save-scans',
+                    '--ros-args', '-p', 'use_sim_time:=true'],
+                    stdout=localization_log, stderr=subprocess.STDOUT, start_new_session=True,
+                    env=localization_environment())
+                status['fixed_map'] = str(fixed_map)
+                status['parameter_overrides'].update({'publish.scan_bodyframe_pub_en': True, 'publish.scan_publish_en': True})
+            body_args = ['-p', 'publish.scan_bodyframe_pub_en:=true', '-p', 'publish.scan_publish_en:=true'] if fixed_map else []
             mapping = subprocess.Popen([str(exe), '--ros-args', '--params-file', str(config),
-                '-p', 'pcd_save.pcd_save_en:=false', '-p', 'publish.map_en:=false',
+                '-p', 'pcd_save.pcd_save_en:=false', '-p', 'publish.map_en:=false', *body_args,
                 '-p', 'use_sim_time:=true'], stdout=mapping_log, stderr=subprocess.STDOUT, start_new_session=True)
             # Wait for actual DDS endpoints before replaying a short bag.
             ready_by = time.monotonic() + 30
             while not (capture.count_publishers('/Odometry') and
                        capture.count_subscribers('/livox/lidar') >= 2 and
-                       capture.count_subscribers('/imu/data') >= 2):
+                       capture.count_subscribers('/imu/data') >= 2 and
+                       (not fixed_map or (capture.count_subscribers('/cloud_registered_body') >= 1
+                                          and capture.count_subscribers('/Odometry') >= 2))):
                 rclpy.spin_once(capture, timeout_sec=0.1)
+                if localizer and localizer.poll() is not None:
+                    raise RuntimeError('Localizer exited at startup; see localization.log')
                 if mapping.poll() is not None:
                     raise RuntimeError('FAST_LIO exited at startup; see mapping.log')
                 if time.monotonic() > ready_by:
                     raise TimeoutError('FAST_LIO DDS discovery timeout')
             if rviz:
                 ready_by = time.monotonic() + 30
-                while not (capture.count_subscribers('/fastlio/map') and capture.count_subscribers('/fastlio/path')):
+                map_topic = '/localization/map' if fixed_map else '/fastlio/map'
+                path_topic = '/localization/path' if fixed_map else '/fastlio/path'
+                while not (capture.count_subscribers(map_topic) and capture.count_subscribers(path_topic)):
                     rclpy.spin_once(capture, timeout_sec=0.1)
                     if rviz.poll() is not None or time.monotonic() > ready_by:
                         raise RuntimeError('RViz 未就绪；检查 RViz 日志或使用无界面模式')
@@ -192,6 +225,8 @@ def run(bag, output, config, rate, rviz=None):
                 rclpy.spin_once(capture, timeout_sec=0.05)
                 if mapping.poll() is not None:
                     raise RuntimeError('FAST_LIO exited during replay; see mapping.log')
+                if localizer and localizer.poll() is not None:
+                    raise RuntimeError('Localizer exited during replay; see localization.log')
                 if time.monotonic() > deadline:
                     raise TimeoutError('Bag playback timeout')
             status['playback_exit_code'] = player.returncode
@@ -202,6 +237,7 @@ def run(bag, output, config, rate, rviz=None):
                 raise RuntimeError('Bag playback failed; see playback.log')
     finally:
         stop(player)
+        stop(localizer)
         stop(mapping)
         capture.finish(output)
         status.update(counts=capture.counts, first_odometry_stamp=capture.first_stamp,
@@ -217,6 +253,13 @@ def run(bag, output, config, rate, rviz=None):
             and capture.counts['odometry'] > 0 and capture.counts['points'] > 0
             and capture.counts['odometry'] == capture.counts['clouds']
             and capture.invalid == 0 and capture.nonmonotonic == 0 and status['reached_last_lidar'])
+        if fixed_map:
+            local_summary = output / 'localization/summary.json'
+            status['localization'] = json.loads(local_summary.read_text()) if local_summary.exists() else {'passed': False}
+            last_local = status['localization'].get('last_pose_stamp_ns', -1) / 1e9
+            status['localization_reached_last_lidar'] = 0 <= last_local - input_stats['/livox/lidar']['last_stamp'] <= .2
+            status['passed'] = bool(status['passed'] and status['localization']['passed']
+                                   and status['localization_reached_last_lidar'] and localizer.returncode == 0)
         (output / 'summary.json').write_text(json.dumps(status, indent=2) + '\n')
         print(json.dumps(status, indent=2), flush=True)
     if not status['passed']:
@@ -229,10 +272,17 @@ def main():
     parser.add_argument('--config', type=Path, default=WS / 'config/fastlio_mid360_mti710.yaml')
     parser.add_argument('--output', type=Path, default=WS / 'log/fastlio' / time.strftime('%Y%m%d_%H%M%S'))
     parser.add_argument('--rate', type=float, default=0.5)
+    parser.add_argument('--ros-domain-id', type=int, help='Use a separate DDS domain for concurrent offline runs')
+    parser.add_argument('--fixed-map', type=Path, help='Automatically localize against this immutable map artifact')
+    parser.add_argument('--localization-config', type=Path, default=LOCALIZATION_PACKAGE / 'config/fixed_map_localization.yaml')
     parser.add_argument('--rviz', action='store_true', help='打开点云/轨迹可视化；最后一段结束后保留窗口')
     parser.add_argument('--no-hold', action='store_true', help='回放结束后自动关闭 RViz')
     args = parser.parse_args()
     if not math.isfinite(args.rate) or args.rate <= 0: parser.error('--rate must be positive')
+    if args.ros_domain_id is not None:
+        if not 0 <= args.ros_domain_id <= 232:
+            parser.error('--ros-domain-id must be in [0, 232]')
+        os.environ['ROS_DOMAIN_ID'] = str(args.ros_domain_id)
     bags = args.bags or sorted((WS / 'log/sessions').glob('*/rosbag'))
     if not bags: parser.error('No bag directories found')
     args.output.mkdir(parents=True, exist_ok=True)
@@ -243,8 +293,10 @@ def main():
     try:
         for i, bag in enumerate(bags):
             rviz_log = args.output / f'{bag.resolve().parent.name}_rviz.log'
-            with rviz_session(args.rviz, rviz_log, sim_time=True) as rviz:
-                run(bag.resolve(), args.output.resolve() / bag.resolve().parent.name, args.config.resolve(), args.rate, rviz)
+            with rviz_session(args.rviz, rviz_log, sim_time=True,
+                              config_path=LOCALIZATION_PACKAGE / 'config/fixed_map_localization.rviz' if args.fixed_map else None) as rviz:
+                run(bag.resolve(), args.output.resolve() / bag.resolve().parent.name, args.config.resolve(), args.rate, rviz,
+                    args.fixed_map.resolve() if args.fixed_map else None, args.localization_config.resolve())
                 if rviz and not args.no_hold and i == len(bags) - 1:
                     print('回放与保存完成。可继续查看最终点云/轨迹；关闭 RViz 或 Ctrl+C 退出。', flush=True)
                     while rviz.poll() is None:
