@@ -1,11 +1,13 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>fastlio_localization</name>
-  <version>0.1.0</version>
-  <description>Fixed-map building, automatic FAST-LIO localization and cross-session frame auditing.</description>
+  <version>0.2.0</version>
+  <description>Fixed-map localization, offline FAST-LIO loop closure with Ceres, and frame auditing.</description>
   <maintainer email="nvidia@example.com">nvidia</maintainer>
   <license>Proprietary</license>
-  <buildtool_depend>ament_python</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>ceres-solver</depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
@@ -17,6 +19,5 @@
   <exec_depend>python3-scipy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-matplotlib</exec_depend>
-  <test_depend>python3-pytest</test_depend>
-  <export><build_type>ament_python</build_type></export>
+  <export><build_type>ament_cmake</build_type></export>
 </package>

@@ -2,7 +2,7 @@
 
 DART 表示 **D**ata **A**cquisition and **R**eference **T**rajectories（数据采集与参考轨迹）。本项目面向后续可见光定位（VLP）与惯性导航（INS）融合实验，采集 VLP、LiDAR 和 IMU 数据，并通过 FAST-LIO2 生成算法对比与误差评估所需的参考轨迹。
 
-当前分支增加了 [固定地图与自动重定位](src/fastlio_localization/README.md)，支持把不同 session 的 FAST-LIO 轨迹统一到指定的地图坐标系，并持续匹配固定地图校正漂移。定位代码、配置与测试集中在 `src/fastlio_localization` ROS 2 包中。
+当前分支增加了 [固定地图、自动重定位与离线回环](src/fastlio_localization/README.md)，支持把不同 session 的 FAST-LIO 轨迹统一到指定的地图坐标系，并持续匹配固定地图校正漂移。回放入口用 `--loop-closure` 保存关键帧，在回放结束后执行 Ceres 回环优化与地图重建。代码、配置与测试集中在 `src/fastlio_localization` ROS 2 混合包中。
 
 本项目基于 Linux 和 ROS 2，可在适配依赖与脚本后迁移至其他 ROS 2 发行版（如 Jazzy）。**目前仅在 ROS 2 Humble 版本上测试通过，其他 ROS 2 版本尚未验证。** 测试硬件和系统为 Jetson Orin NX、Ubuntu 22.04。现有构建脚本和本地消息依赖仍按 Humble 配置；切换版本时需调整发行版参数、依赖包及 Python 路径，并重新编译验证。
 

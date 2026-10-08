@@ -11,6 +11,7 @@ import signal
 import sqlite3
 import struct
 import subprocess
+import sys
 import time
 
 import numpy as np
@@ -43,8 +44,21 @@ def localization_environment():
 stop = stop_process
 
 
+def cloud_points(msg):
+    fields = {f.name: f for f in msg.fields}
+    names = ['x', 'y', 'z', 'intensity']
+    if not all(n in fields and fields[n].datatype == 7 for n in names):
+        raise ValueError('Expected float32 x/y/z/intensity fields')
+    endian = '>' if msg.is_bigendian else '<'
+    dtype = np.dtype({'names': names, 'formats': [endian+'f4']*4,
+                      'offsets': [fields[n].offset for n in names], 'itemsize': msg.point_step})
+    rows = np.ndarray((msg.height, msg.width), dtype=dtype, buffer=msg.data,
+                      strides=(msg.row_step, msg.point_step))
+    return np.column_stack([rows[n].ravel() for n in names]).astype('<f4')
+
+
 class Capture(Node):
-    def __init__(self, output, visualize=True):
+    def __init__(self, output, visualize=True, loop_settings=None):
         super().__init__('fastlio_replay_capture')
         self.trajectory = (output / 'trajectory.tum').open('w')
         self.points = (output / 'points.bin').open('wb')
@@ -55,6 +69,14 @@ class Capture(Node):
         self.view = LiveView(self) if visualize else None
         self.invalid = 0
         self.nonmonotonic = 0
+        self.keyframes = None
+        self.keyframe_counts = None
+        if loop_settings is not None:
+            sys.path.insert(0, str(LOCALIZATION_PACKAGE))
+            from fastlio_localization.offline_loop_closure import KeyframeRecorder
+            self.keyframes = KeyframeRecorder(output / 'keyframes', loop_settings)
+            self.counts['body_clouds'] = 0
+            self.create_subscription(PointCloud2, '/cloud_registered_body', self.body_cloud, QoSProfile(depth=1000))
         self.create_subscription(Odometry, '/Odometry', self.odom, QoSProfile(depth=1000))
         self.create_subscription(PointCloud2, '/cloud_registered', self.cloud, QoSProfile(depth=100))
         self.create_subscription(CustomMsg, '/livox/lidar', lambda data: self.input_message('lidar', data), QoSProfile(depth=1000), raw=True)
@@ -73,6 +95,8 @@ class Capture(Node):
         self.count(key)
 
     def odom(self, msg):
+        if self.keyframes is not None and (msg.header.frame_id != 'camera_init' or msg.child_frame_id != 'body'):
+            raise ValueError('Loop closure requires camera_init -> body frontend odometry')
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
         values = [p.x, p.y, p.z, q.x, q.y, q.z, q.w]
         stamp_ns = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
@@ -85,20 +109,17 @@ class Capture(Node):
         self.last_stamp = stamp
         self.trajectory.write(f'{stamp_ns // 10**9}.{stamp_ns % 10**9:09d} ' + ' '.join(f'{v:.9f}' for v in values) + '\n')
         self.count('odometry')
+        if self.keyframes is not None:
+            from scipy.spatial.transform import Rotation
+            pose = np.eye(4)
+            pose[:3, :3] = Rotation.from_quat(values[3:]).as_matrix()
+            pose[:3, 3] = values[:3]
+            self.keyframes.odometry(stamp_ns, pose)
         if self.view is not None:
             self.view.odom(msg)
 
     def cloud(self, msg):
-        fields = {f.name: f for f in msg.fields}
-        names = ['x', 'y', 'z', 'intensity']
-        if not all(n in fields and fields[n].datatype == 7 for n in names):
-            raise ValueError('Expected float32 x/y/z/intensity fields')
-        endian = '>' if msg.is_bigendian else '<'
-        dtype = np.dtype({'names': names, 'formats': [endian+'f4']*4,
-                          'offsets': [fields[n].offset for n in names], 'itemsize': msg.point_step})
-        rows = np.ndarray((msg.height, msg.width), dtype=dtype, buffer=msg.data,
-                          strides=(msg.row_step, msg.point_step))
-        points = np.column_stack([rows[n].ravel() for n in names]).astype('<f4')
+        points = cloud_points(msg)
         valid = np.isfinite(points).all(axis=1)
         self.invalid += int((~valid).sum())
         points[valid].tofile(self.points)
@@ -107,11 +128,23 @@ class Capture(Node):
         if self.view is not None:
             self.view.cloud(points[valid], msg.header)
 
+    def body_cloud(self, msg):
+        if msg.header.frame_id != 'body':
+            raise ValueError('Loop closure requires body-frame deskewed clouds')
+        points = cloud_points(msg)
+        if not np.isfinite(points).all():
+            raise ValueError('Nonfinite body cloud')
+        stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+        self.keyframes.cloud(stamp, points)
+        self.count('body_clouds')
+
     def finish(self, output):
         if rclpy.ok() and self.view is not None:
             self.view.finish()
         self.trajectory.close()
         self.points.close()
+        if self.keyframes is not None:
+            self.keyframe_counts = self.keyframes.finish()
         n = self.counts['points']
         header = ('# .PCD v0.7\nVERSION 0.7\nFIELDS x y z intensity\nSIZE 4 4 4 4\n'
                   'TYPE F F F F\nCOUNT 1 1 1 1\n' + f'WIDTH {n}\nHEIGHT 1\n'
@@ -123,7 +156,7 @@ class Capture(Node):
         self.destroy_node()
 
 
-def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_config=None):
+def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_config=None, loop_settings=None):
     output.mkdir(parents=True, exist_ok=False)
     shutil.copy2(config, output / 'config.yaml')
     expected = {'lidar': 0, 'imu': 0}
@@ -155,7 +188,7 @@ def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_confi
             'max_gap_s': float(intervals.max()) if len(intervals) else None,
             'nonmonotonic': int((intervals <= 0).sum())}
     exe = Path(get_package_prefix('fast_lio')) / 'lib/fast_lio/fastlio_mapping'
-    capture = Capture(output, visualize=not fixed_map)
+    capture = Capture(output, visualize=not fixed_map and (loop_settings is None or rviz is not None), loop_settings=loop_settings)
     mapping = player = localizer = None
     status = {'bag': str(bag), 'expected': expected, 'input_stats': input_stats, 'rate': rate,
               'source_commit': subprocess.check_output(['git', '-C', str(WS / 'src/FAST_LIO'), 'rev-parse', 'HEAD'], text=True).strip(),
@@ -174,7 +207,9 @@ def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_confi
                     env=localization_environment())
                 status['fixed_map'] = str(fixed_map)
                 status['parameter_overrides'].update({'publish.scan_bodyframe_pub_en': True, 'publish.scan_publish_en': True})
-            body_args = ['-p', 'publish.scan_bodyframe_pub_en:=true', '-p', 'publish.scan_publish_en:=true'] if fixed_map else []
+            body_args = ['-p', 'publish.scan_bodyframe_pub_en:=true', '-p', 'publish.scan_publish_en:=true'] if fixed_map or loop_settings is not None else []
+            if loop_settings is not None:
+                status['parameter_overrides'].update({'publish.scan_bodyframe_pub_en': True, 'publish.scan_publish_en': True})
             mapping = subprocess.Popen([str(exe), '--ros-args', '--params-file', str(config),
                 '-p', 'pcd_save.pcd_save_en:=false', '-p', 'publish.map_en:=false', *body_args,
                 '-p', 'use_sim_time:=true'], stdout=mapping_log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -183,6 +218,7 @@ def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_confi
             while not (capture.count_publishers('/Odometry') and
                        capture.count_subscribers('/livox/lidar') >= 2 and
                        capture.count_subscribers('/imu/data') >= 2 and
+                       (loop_settings is None or capture.count_subscribers('/cloud_registered_body') >= 1) and
                        (not fixed_map or (capture.count_subscribers('/cloud_registered_body') >= 1
                                           and capture.count_subscribers('/Odometry') >= 2))):
                 rclpy.spin_once(capture, timeout_sec=0.1)
@@ -239,6 +275,18 @@ def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_confi
         stop(player)
         stop(localizer)
         stop(mapping)
+        if loop_settings is not None:
+            # Drain outputs still queued after the frontend exits; do not run any loop matching here.
+            quiet_at = time.monotonic()
+            previous = None
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                rclpy.spin_once(capture, timeout_sec=.03)
+                counts = (capture.counts['odometry'], capture.counts['clouds'], capture.counts['body_clouds'])
+                if counts != previous:
+                    previous, quiet_at = counts, time.monotonic()
+                if len(set(counts)) == 1 and time.monotonic() - quiet_at >= .2:
+                    break
         capture.finish(output)
         status.update(counts=capture.counts, first_odometry_stamp=capture.first_stamp,
                       last_odometry_stamp=capture.last_stamp, invalid_values=capture.invalid,
@@ -260,6 +308,11 @@ def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_confi
             status['localization_reached_last_lidar'] = 0 <= last_local - input_stats['/livox/lidar']['last_stamp'] <= .2
             status['passed'] = bool(status['passed'] and status['localization']['passed']
                                    and status['localization_reached_last_lidar'] and localizer.returncode == 0)
+        if loop_settings is not None:
+            status['keyframe_capture'] = capture.keyframe_counts
+            status['passed'] = bool(status['passed'] and capture.keyframe_counts['unmatched_scans'] == 0
+                                   and capture.keyframe_counts['synchronized_scans'] == capture.counts['odometry']
+                                   and capture.counts['body_clouds'] == capture.counts['odometry'])
         (output / 'summary.json').write_text(json.dumps(status, indent=2) + '\n')
         print(json.dumps(status, indent=2), flush=True)
     if not status['passed']:
@@ -275,9 +328,30 @@ def main():
     parser.add_argument('--ros-domain-id', type=int, help='Use a separate DDS domain for concurrent offline runs')
     parser.add_argument('--fixed-map', type=Path, help='Automatically localize against this immutable map artifact')
     parser.add_argument('--localization-config', type=Path, default=LOCALIZATION_PACKAGE / 'config/fixed_map_localization.yaml')
+    parser.add_argument('--loop-closure', action='store_true', help='Save keyframes; detect loops, optimize with Ceres and rebuild a map after replay')
+    parser.add_argument('--loop-config', type=Path, default=LOCALIZATION_PACKAGE / 'config/offline_loop_closure.yaml')
+    parser.add_argument('--loop-reference-map', type=Path, help='Align the rebuilt map to the existing fixed-map frame')
+    parser.add_argument('--loop-optimizer', type=Path, help='Explicit compiled Ceres pose graph optimizer')
     parser.add_argument('--rviz', action='store_true', help='打开点云/轨迹可视化；最后一段结束后保留窗口')
     parser.add_argument('--no-hold', action='store_true', help='回放结束后自动关闭 RViz')
     args = parser.parse_args()
+    if args.loop_closure and args.fixed_map:
+        parser.error('--loop-closure is the offline mapping mode; use --loop-reference-map to align coordinates')
+    if not args.loop_closure and (args.loop_reference_map or args.loop_optimizer):
+        parser.error('--loop-reference-map / --loop-optimizer require --loop-closure')
+    loop_settings = optimizer = None
+    if args.loop_closure:
+        sys.path.insert(0, str(LOCALIZATION_PACKAGE))
+        from fastlio_localization.offline_loop_closure import optimizer_executable, process, read_settings
+        try:
+            loop_settings = read_settings(args.loop_config)
+            optimizer = optimizer_executable(args.loop_optimizer)
+            if args.loop_reference_map:
+                for filename in ('map.npz', 'map.pcd', 'metadata.json'):
+                    if not (args.loop_reference_map.expanduser() / filename).is_file():
+                        raise ValueError(f'Missing reference map file: {filename}')
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     if not math.isfinite(args.rate) or args.rate <= 0: parser.error('--rate must be positive')
     if args.ros_domain_id is not None:
         if not 0 <= args.ros_domain_id <= 232:
@@ -295,8 +369,13 @@ def main():
             rviz_log = args.output / f'{bag.resolve().parent.name}_rviz.log'
             with rviz_session(args.rviz, rviz_log, sim_time=True,
                               config_path=LOCALIZATION_PACKAGE / 'config/fixed_map_localization.rviz' if args.fixed_map else None) as rviz:
-                run(bag.resolve(), args.output.resolve() / bag.resolve().parent.name, args.config.resolve(), args.rate, rviz,
-                    args.fixed_map.resolve() if args.fixed_map else None, args.localization_config.resolve())
+                session_output = args.output.resolve() / bag.resolve().parent.name
+                run(bag.resolve(), session_output, args.config.resolve(), args.rate, rviz,
+                    args.fixed_map.resolve() if args.fixed_map else None, args.localization_config.resolve(), loop_settings)
+                if args.loop_closure:
+                    print('回放结束，开始离线回环和 Ceres 优化。', flush=True)
+                    process(session_output, settings=loop_settings, optimizer=optimizer,
+                            reference_map=args.loop_reference_map.expanduser().resolve() if args.loop_reference_map else None)
                 if rviz and not args.no_hold and i == len(bags) - 1:
                     print('回放与保存完成。可继续查看最终点云/轨迹；关闭 RViz 或 Ctrl+C 退出。', flush=True)
                     while rviz.poll() is None:
@@ -305,6 +384,8 @@ def main():
                     raise RuntimeError(f'RViz 异常退出，查看 {rviz_log}')
     except KeyboardInterrupt:
         print('已停止回放。', flush=True)
+        if args.loop_closure:
+            raise SystemExit(130)
     finally:
         rclpy.try_shutdown()
 

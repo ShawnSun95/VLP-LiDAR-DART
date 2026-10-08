@@ -52,6 +52,17 @@ bash script/run_fastlio_bags.sh \
 
 脚本等待 DDS 订阅建立后回放，结束后停止自己启动的进程；仅在输入消息数匹配、算法/回放正常退出、轨迹/点云非空且数值有限、轨迹时间单调且覆盖最后一帧点云时返回成功。初始化阶段的点云没有轨迹输出是正常现象。
 
+需要回环优化时，先按 [离线回环建图说明](src/fastlio_localization/README.md#离线回环建图) 编译 Ceres 后端，再执行：
+
+```bash
+bash script/run_fastlio_bags.sh \
+  log/sessions/20261006_130152_jy1tqs58/rosbag \
+  --loop-closure --loop-reference-map log/fixed_maps/130152_start \
+  --output log/fastlio/my_loop_run
+```
+
+回放期间只保存同步关键帧，回放结束后执行回环检测、Ceres 位姿图优化和地图重建。结果在 `<session>/loop_closure/`，可以单独重新后处理。`--loop-reference-map` 使结果沿用现有房间坐标系；实时采集入口不运行这些计算。
+
 ## 查看已经保存的离线或在线结果
 
 无需重新运行算法，同时显示保存的点云和轨迹：

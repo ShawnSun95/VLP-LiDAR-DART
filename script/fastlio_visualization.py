@@ -3,6 +3,7 @@
 import argparse
 from collections import OrderedDict, deque
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import signal
@@ -48,7 +49,7 @@ def stop_process(process):
 
 
 @contextmanager
-def rviz_session(enabled, log_path, sim_time=False, static_result=False, config_path=None):
+def rviz_session(enabled, log_path, sim_time=False, static_result=False, config_path=None, fixed_frame=None):
     process = None
     try:
         if enabled:
@@ -57,6 +58,8 @@ def rviz_session(enabled, log_path, sim_time=False, static_result=False, config_
             rviz_config = Path(config_path) if config_path else WS / 'config/fastlio.rviz'
             if static_result:
                 config = yaml.safe_load(rviz_config.read_text())
+                if fixed_frame:
+                    config['Visualization Manager']['Global Options']['Fixed Frame'] = fixed_frame
                 config['Visualization Manager']['Displays'] = [d for d in config['Visualization Manager']['Displays']
                     if d['Name'] in ('Accumulated map', 'Motion trajectory')]
                 rviz_config = Path(log_path).with_suffix('.rviz')
@@ -173,7 +176,9 @@ def main():
     node = Node('fastlio_result_viewer')
     view = LiveView(node)
     # A static result uses the same frame for map and path, without a TF dependency.
-    header = Header(frame_id='camera_init')
+    metadata = args.result / 'metadata.json'
+    frame = json.loads(metadata.read_text()).get('map_frame', 'camera_init') if metadata.is_file() else 'camera_init'
+    header = Header(frame_id=frame)
     header.stamp = node.get_clock().now().to_msg()
     view.cloud(points, header)
     for row in trajectory:
@@ -192,7 +197,7 @@ def main():
     broadcaster.sendTransform(transform)
     print(f'读取 {len(points):,} 点、{len(trajectory)} 个位姿：{args.result}', flush=True)
     try:
-        with rviz_session(not args.no_rviz, args.result / 'viewer_rviz.log', static_result=True) as rviz:
+        with rviz_session(not args.no_rviz, args.result / 'viewer_rviz.log', static_result=True, fixed_frame=frame) as rviz:
             start = time.monotonic()
             while not args.duration or time.monotonic() - start < args.duration:
                 rclpy.spin_once(node, timeout_sec=0.1)
