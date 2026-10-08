@@ -250,13 +250,17 @@ class Localizer(Node):
             self.future = None; self.job = None
         if self.future is None and self.latest_pair is not None:
             stamp, odom, cloud = self.latest_pair
-            if stamp - self.last_scheduled < self.settings['matching_interval_s'] * 1e9:
+            mode = 'tracking' if self.state == 'TRACKING' else ('confirm' if self.pending is not None else 'global')
+            # Keep startup/recovery responsive while reducing steady-state work.
+            # Old config files retain their single-interval behavior.
+            interval = (self.settings.get('tracking_matching_interval_s', self.settings['matching_interval_s'])
+                        if mode == 'tracking' else self.settings['matching_interval_s'])
+            if stamp - self.last_scheduled < interval * 1e9:
                 return
             points = cloud_array(cloud)
             if len(points) < 300:
                 self.last_scheduled = stamp
                 return
-            mode = 'tracking' if self.state == 'TRACKING' else ('confirm' if self.pending is not None else 'global')
             correction = self.correction if mode == 'tracking' else self.pending
             if mode == 'global':
                 self.counts['global_attempts'] += 1

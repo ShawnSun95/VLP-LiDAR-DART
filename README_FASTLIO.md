@@ -6,6 +6,8 @@
 
 统一采集时使用 `bash script/start_all.sh --localize --record-bag`，同时启动全部传感器、FAST-LIO 和实时定位，并保存地图坐标位姿；无界面加 `--no-rviz`。
 
+地图定位默认稳定跟踪配准最高 1 Hz，初始定位和丢失恢复最高 2 Hz；地图位姿仍随 FAST-LIO 输出，校正超时为 3 秒。频率参数见 [`fixed_map_localization.yaml`](src/fastlio_localization/config/fixed_map_localization.yaml)。
+
 以下命令均从仓库根目录执行，终端需已配置 ROS 2 环境。本项目的 FAST-LIO 构建、回放及在线入口目前仅在 ROS 2 Humble 版本上测试通过；其他 ROS 2 版本需适配依赖和回放接口后验证。
 
 源码为 [hku-mars/FAST_LIO 的 ROS2 分支](https://github.com/hku-mars/FAST_LIO/tree/ROS2)，固定提交 `a4743b095409588842a5b30ddfa27e29d2f99164`，位于 `src/FAST_LIO`，包含官方 ikd-Tree 子模块。上游要求 ROS 2 Foxy 及以上，推荐 Humble。算法源码未修改，本项目测试环境为 Jetson Orin NX / Ubuntu 22.04 / ROS 2 Humble。
@@ -32,7 +34,7 @@ bash script/run_fastlio_bags.sh --rviz
 
 `--rviz` 自动打开 RViz，在回放前等待点云与轨迹显示项建立订阅。最后一段结束后保留窗口供查看，关闭窗口或 Ctrl+C 退出；加 `--no-hold` 可自动关闭。不加 `--rviz` 保持无界面批量处理。
 
-默认遍历 `log/sessions/*/rosbag`，每段独立启动算法，以 0.5 倍速完整回放 `/livox/lidar` 和 `/imu/data`。不使用 MID360 内置 `/livox/imu`，不修改原始 bag。回放发布 `/clock`，算法使用仿真时间。
+默认遍历 `log/sessions/*/rosbag`，每段独立启动算法，以 0.5 倍速完整回放 `/livox/lidar` 和 `/imu/data`。不使用 MID360 内置 `/livox/imu`，不修改原始 bag。回放发布 `/clock`，算法使用仿真时间。播放器退出后，入口继续推进 `/clock` 约 3 秒，让 FAST-LIO 和定位节点的仿真时间定时器处理完末尾队列；不增加传感器消息或修改 Header 时间戳。
 
 只处理一段或指定输出目录：
 

@@ -17,9 +17,11 @@ import time
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import PointCloud2, Imu
+from rosgraph_msgs.msg import Clock
+from builtin_interfaces.msg import Time
 from livox_ros_driver2.msg import CustomMsg
 from ament_index_python.packages import get_package_prefix
 from rosbag2_interfaces.srv import Resume
@@ -189,6 +191,11 @@ def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_confi
             'nonmonotonic': int((intervals <= 0).sum())}
     exe = Path(get_package_prefix('fast_lio')) / 'lib/fast_lio/fastlio_mapping'
     capture = Capture(output, visualize=not fixed_map and (loop_settings is None or rviz is not None), loop_settings=loop_settings)
+    replay_clock = [None]
+    def receive_clock(msg):
+        replay_clock[0] = msg.clock.sec * 10**9 + msg.clock.nanosec
+    capture.create_subscription(
+        Clock, '/clock', receive_clock, QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
     mapping = player = localizer = None
     status = {'bag': str(bag), 'expected': expected, 'input_stats': input_stats, 'rate': rate,
               'source_commit': subprocess.check_output(['git', '-C', str(WS / 'src/FAST_LIO'), 'rev-parse', 'HEAD'], text=True).strip(),
@@ -266,11 +273,32 @@ def run(bag, output, config, rate, rviz=None, fixed_map=None, localization_confi
                 if time.monotonic() > deadline:
                     raise TimeoutError('Bag playback timeout')
             status['playback_exit_code'] = player.returncode
-            drain_until = time.monotonic() + 3
-            while time.monotonic() < drain_until:
-                rclpy.spin_once(capture, timeout_sec=0.05)
             if player.returncode != 0:
                 raise RuntimeError('Bag playback failed; see playback.log')
+            # FAST-LIO and the localizer use ROS-time timers. Continue /clock
+            # briefly after the player exits so queued final sensor messages can
+            # be processed. Sensor messages and their Header stamps are unchanged.
+            if replay_clock[0] is None:
+                raise RuntimeError('No replay /clock received; cannot drain ROS-time timers')
+            clock_start = replay_clock[0]
+            stamp = clock_start
+            clock_pub = capture.create_publisher(Clock, '/clock', QoSProfile(depth=1))
+            drain_started = time.monotonic()
+            next_clock_update = drain_started
+            clock_messages = 0
+            try:
+                while time.monotonic() - drain_started < 3:
+                    now = time.monotonic()
+                    if now >= next_clock_update:
+                        stamp = clock_start + int((now - drain_started) * rate * 1e9)
+                        clock_pub.publish(Clock(clock=Time(sec=stamp // 10**9, nanosec=stamp % 10**9)))
+                        next_clock_update = now + .01
+                        clock_messages += 1
+                    rclpy.spin_once(capture, timeout_sec=max(0., next_clock_update - time.monotonic()))
+                status['clock_tail'] = dict(start_ns=clock_start, final_ns=stamp, messages=clock_messages,
+                                            purpose='Drain ROS-time timers after playback, without adding sensor data')
+            finally:
+                capture.destroy_publisher(clock_pub)
     finally:
         stop(player)
         stop(localizer)

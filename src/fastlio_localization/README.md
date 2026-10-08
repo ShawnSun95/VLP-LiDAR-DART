@@ -37,6 +37,10 @@ src/fastlio_localization/
 
 `script/start_all.sh`、`script/start_fastlio.sh` 与回放入口直接加载本包的 Python 源码；离线回环的 Ceres 优化器需先编译。日常统一启动使用 `bash script/start_all.sh --localize --record-bag`；单独的 `start_localization.sh` 包装入口已移除。
 
+在线定位默认在稳定跟踪时每 1 秒最多进行一次地图配准（`tracking_matching_interval_s: 1.0`）；初始搜索、连续确认与丢失恢复保持每 0.5 秒最多一次（`matching_interval_s: 0.5`）。间隔按传感器时间戳计算，配准由单个后台线程处理，只取最新同步帧；地图位姿仍随 FAST-LIO 里程计输出，通常约 10 Hz。最近一次成功配准超过 3 秒时暂停地图位姿输出，连续配准失败仍按原规则进入丢失状态。旧配置未包含 `tracking_matching_interval_s` 时继续使用其 `matching_interval_s` 作为所有状态的间隔。启动入口和回放入口均使用 [`config/fixed_map_localization.yaml`](config/fixed_map_localization.yaml)，可通过 `--localization-config` 更换。
+
+本次降频通过 8 项配准与调度测试，并在 `141615` 原 bag 的 0.5 倍速完整回放中输出 232 个地图位姿、无定位丢失，正常跟踪配准从此前 41 次降至 21 次。1 倍速原 bag 和消息内容相同的播放调度副本均进行了开关定位对照；开启定位的 1 倍速完整性仍未通过，因此尚不能据此保证实机实时性能。详见 [跟踪降频验证](../../log/fixed_map_validation/tracking_rate_20261008/report.md)。
+
 2026-10-08 目录整理后，包构建、7 项测试、地图重建、13 组坐标复算和默认 0.5 倍速完整回放通过；重建地图点数据与原地图一致。两次 1 倍速在线模拟联调均能进入 `TRACKING` 并录制地图位姿，但前端点云消息数不足，完整性检查未通过，原因尚未确定。详见 [目录整理验证记录](../../log/fixed_map_validation/package_reorganization/report.md)。
 
 使用离线回环前先构建混合包。当前机器 `/usr/local` 的 Ceres 为 2.1，系统另有 2.0；下面明确选择 2.1，避免头文件与库混用：
@@ -253,6 +257,8 @@ T_map_body(t) = T_map_camera_init(t) * T_camera_init_body(t)
 定位 RViz 配置为 [`config/fixed_map_localization.rviz`](config/fixed_map_localization.rviz)，Fixed Frame 为 `map`。里程计协方差采用旋转后的前端协方差加启发式配准下限，尚未标定为可靠的融合观测协方差。
 
 ## 跨数据坐标系检查结果
+
+2026-10-08 对 1006 的八组非标定数据分别完整回放固定地图定位与离线回环，排除 `135830`、`140158`，主统计的 16 项结果全部通过完整性检查。与 OB_GINS_VLP 中已有 `ground_truth_ned.txt` 直接比较，共 2,579 个共同时间点：定位/回环三维位置差异 RMSE 为 2.92/2.14 cm，姿态差异 RMSE 为 0.980/0.975°，共检出 52 个回环。参考文件来自此前 FAST-LIO，且每组首帧姿态独立归零，不能作为独立绝对精度真值；仅首个共同时刻对齐的姿态诊断为 0.275/0.192°。逐组差异、原始前端基线、失败重跑和图表见 [八组处理对比报告](../../log/processing_comparison_20261008/report.md)。本次修复回放退出后仿真时钟冻结导致末帧定时器未触发的问题，原始输入校验值保持一致。
 
 2026-10-07 验证 `log/sessions` 中本区域的 13 组数据，全部完整回放通过。固定地图后端累计接受 1,147 次配准，拒绝 1 次低重叠候选，没有跟踪丢失或工作线程错误。
 
